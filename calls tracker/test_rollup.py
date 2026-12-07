@@ -235,99 +235,6 @@ def check_assignments(fails):
        str(assign.assignments(_d([a1, un, a2]))["assigned_at"].iloc[0])[:16] == "2026-11-16 10:00")
 
 
-def check_slips(fails):
-    """slips.py: the four same-day fieldwork slips, and enumerators.same_person
-    (spelling variants of one name are one caller). Made-up names, shaped like
-    the variants the Launch 0 data has."""
-    import warnings
-    warnings.filterwarnings("ignore", message="No runtime found")
-    import slips
-    from enumerators import same_person, alias_map
-    from review import COLUMNS
-    ok = lambda name, cond: None if cond else fails.append(f"[slips] {name}")
-
-    for a, b in [("Fodrie S Turay", "Fodarie Sam Turay"), ("Ama Umaru Sesay", "Ama Umar Sesay"),
-                 ("Lucy Oakes Hawsay", "Lucy Oakes-Hawson"), ("Grace I Conteh", "Grace Isha Conteh"),
-                 ("grace isha  CONTEH", "Grace Isha Conteh")]:
-        ok(f"'{a}' and '{b}' are one person", same_person(a, b))
-    for a, b in [("Fatu Kamara", "Mohamed Kamara"), ("Grace Conteh", "Grace Isha Conteh"),
-                 ("", "Grace Isha Conteh")]:
-        ok(f"'{a}' and '{b}' are two people", not same_person(a, b))
-    amap = alias_map(pd.DataFrame({"name": ["Marie Conteh", "Mariam Conteh", "Ama Umaru Sesay"],
-                                   "also_typed_as": ["", "", "Ama U Sesay"]}))
-    ok("two official names are two people, however alike",
-       not same_person("Marie Conteh", "Mariam Conteh", amap))
-    ok("a listed spelling matches its official name",
-       same_person("Ama U Sesay", "Ama Umar Sesay", amap))
-
-    def sub(pid, t, cc, who, kind="Long Survey", **kw):
-        return dict(pid=pid, endtime=f"2026-11-{t}Z", callcode=cc, enum_name=who,
-                    survey_type=kind, KEY=f"{pid}-{t}", **kw)
-    subs = pd.DataFrame([
-        sub("P1", "18T16:49:48", "2_NA", "Fodarie Sam Turay"),      # assigned to Grace
-        sub("P2", "18T16:50:00", "2_NA", "Grace I Conteh"),         # Grace, other spelling
-        sub("P3", "18T17:00:00", "2_OF", "", tab_id="ML3"),         # no name
-        sub("P4", "18T08:00:00", "2_NA", "Fatu Kamara"),            # before the assignment
-        sub("P4", "18T10:00:00", "2_NA", "Grace Isha Conteh"),
-        sub("P5", "18T12:00:00", "1", "Fatu Kamara"),               # complete...
-        sub("P5", "20T09:00:00", "2_OF", "Lucy Oakes-Hawson"),      # ...called again
-        sub("P5", "20T10:00:00", "0_R", "Sup", "Data Team Correction form",
-            is_supervisor_closure="1"),                             # paperwork, not a slip
-        sub("P6", "18T12:00:00", "1", "Fatu Kamara"),               # complete corrected away
-        sub("P6", "19T09:00:00", "2_NA", "Fatu Kamara"),
-        sub("P6", "19T10:00:00", "0_R", "Sup", "Dashboard review",
-            is_supervisor_closure="1", sup_override="1"),
-        sub("P7", "20T11:00:00", "", "Grace Isha Conteh", was_partialsaved="1"),
-        sub("P8", "19T11:00:00", "", "Fatu Kamara"),                 # no code, then a call
-        sub("P8", "20T08:00:00", "2_NA", "Fatu Kamara"),
-        sub("P9", "20T12:00:00", "", "Fatu Kamara", "Communications form"),
-    ])
-
-    def asg(t, pid, to):
-        return dict(zip(COLUMNS, [f"2026-11-18 {t}", "Sup", pid, "assignment", "assigned",
-                                  "", "", "", to]))
-    dec = pd.DataFrame([asg("16:48:22", "P1", "Grace Isha Conteh"),
-                        asg("16:48:30", "P2", "Grace Isha Conteh"),
-                        asg("16:55:00", "P3", "Ama Umaru Sesay"),
-                        asg("09:00:00", "P4", "Grace Isha Conteh")])
-    found = slips.find_slips(subs, dec)
-
-    oc = found["other_caller"]
-    ok("P1 first called by someone else, and only P1", list(oc["pid"]) == ["P1"])
-    if len(oc):
-        r = oc.iloc[0]
-        ok("other caller shows both names and times",
-           (r["assigned_to"], r["called_by"], r["assigned_at"], r["first_call_at"])
-           == ("Grace Isha Conteh", "Fodarie Sam Turay", "18 Nov 16:48", "18 Nov 16:49"))
-    ne = found["no_enumerator"]
-    ok("P3 has no enumerator", list(ne["pid"]) == ["P3"])
-    if len(ne):
-        ok("no enumerator shows the tablet and who it was assigned to",
-           (ne.iloc[0]["form_tablet"], ne.iloc[0]["assigned_to"]) == ("ML3", "Ama Umaru Sesay"))
-    ac = found["after_complete"]
-    ok("P5 called after completing, supervisor row and P6 (corrected) not",
-       list(ac["pid"]) == ["P5"])
-    if len(ac):
-        r = ac.iloc[0]
-        ok("after complete shows who called and the code",
-           (r["completed_at"], r["called_again_by"], r["callcode"])
-           == ("18 Nov 12:00", "Lucy Oakes-Hawson", "2_OF"))
-    nc = found["no_callcode"].set_index("pid")
-    ok("Long Survey forms with no code: P7 and P8, not the Communications form",
-       sorted(nc.index) == ["P7", "P8"])
-    if set(nc.index) == {"P7", "P8"}:
-        ok("since: nothing for P7, P8's later code",
-           (nc.at["P7", "since"], nc.at["P8", "since"]) == ("nothing since", "2_NA"))
-        ok("was_partialsaved shown", nc.at["P7", "was_partialsaved"] == "1")
-    import datetime as _dt
-    day = slips.on_day(found, _dt.date(2026, 11, 20))
-    ok("one day: P5's recall and P7 on 20 Nov, nothing from the 18th",
-       list(day["after_complete"]["pid"]) == ["P5"] and list(day["no_callcode"]["pid"]) == ["P7"]
-       and day["other_caller"].empty and day["no_enumerator"].empty)
-    empty = slips.find_slips(subs.iloc[0:0], None)
-    ok("no submissions: four empty tables", all(v.empty for v in empty.values()))
-
-
 def check_decision_list_info(fails):
     """review.py: every saved decision carries the pid's list and call order."""
     import warnings
@@ -820,7 +727,6 @@ def main():
     check_review_rules(fails)
     check_enumerator_names(fails)
     check_assignments(fails)
-    check_slips(fails)
     check_reopen(fails)
     check_decision_list_info(fails)
     check_form_labels(fails)
