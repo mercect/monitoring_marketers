@@ -27,9 +27,12 @@ REFRESH_SECONDS = 300
 EXPECTED_SAMPLE_TAB = "data_entry"
 
 TAB_NAMES = {
-    # current round: Launch 0 (phone_survey_launch0_nov2026, November 2026)
-    "948483771": "phone_survey",
-    "342765187": "data_entry",
+    # Launch 0 (November 2026 spreadsheet) - labelled as old since the
+    # December round moved to a new spreadsheet, so a stale link is flagged.
+    # The current round's tabs are not listed: they are recognised by their
+    # columns (see recognise_tab), so a new spreadsheet needs no code change.
+    "948483771": "phone_survey (Launch 0, Nov 2026)",
+    "342765187": "data_entry (Launch 0, Nov 2026)",
     # training round (October 2026 spreadsheet) - labelled as old so a stale
     # secrets link trips the wrong-roster banner instead of passing silently
     "1615108913": "phone_survey (training round)",
@@ -101,7 +104,24 @@ def _tab_of(url):
     if not m:
         return "⚠️ no gid in link — Google serves the FIRST tab", ""
     gid = m.group(1)
-    return TAB_NAMES.get(gid, "⚠️ unrecognised tab"), gid
+    return TAB_NAMES.get(gid, UNRECOGNISED), gid
+
+
+UNRECOGNISED = "⚠️ unrecognised tab"
+# Columns only the roster (data_entry) / the call form (phone_survey) has.
+ROSTER_COLUMNS = {"pid", "phone_sample_status"}
+CALLS_COLUMNS = {"pid", "callcode"}
+
+
+def recognise_tab(tab, df, expected):
+    """A tab whose gid is not in TAB_NAMES is named `expected` when its columns
+    are those of that tab: a new round's spreadsheet then works as soon as its
+    links are in Secrets. Listed old tabs keep their old-round names."""
+    if tab != UNRECOGNISED or df is None:
+        return tab
+    cols = {str(c).strip() for c in df.columns}
+    need = ROSTER_COLUMNS if expected == EXPECTED_SAMPLE_TAB else CALLS_COLUMNS
+    return expected if need <= cols else tab
 
 
 def _secret(key, default=""):
@@ -251,6 +271,7 @@ def load_submissions():
     if not url:
         url, tab, gid, origin = "../sample_database.csv", "sample_database.csv", "", "demo file"
     df = _read_sheet(url, "sheet_csv_url", tab, gid)
+    tab = recognise_tab(tab, df, "phone_survey")
     df = tablet_column(df)
     # test submissions are not observations - drop before anything counts them
     df, n_test = drop_test_attempts(df)
@@ -269,6 +290,7 @@ def load_sample(_subs):
         tab, gid = _tab_of(raw)
         df = _read_sheet(url, "sample_csv_url", tab, gid)
         df = rename_list_columns(df)
+        tab = recognise_tab(tab, df, EXPECTED_SAMPLE_TAB)
         return df, {"origin": "Google Sheet", "tab": tab, "gid": gid,
                     "rows": len(df), "dropped_test": 0,
                     "read": f"{datetime.now():%H:%M:%S}"}

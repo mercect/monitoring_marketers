@@ -42,6 +42,7 @@ from calllist import (active_lists, assigned_list_number, first_call_date, lists
                       with_list_order)
 import review
 import review_tab
+import slips
 from form_labels import completion_duration, label_answers
 
 st.set_page_config(page_title="Call-Tracking Monitor Dashboard", page_icon="📞", layout="wide")
@@ -560,7 +561,8 @@ if _sample_tab != EXPECTED_SAMPLE_TAB:
     )
     st.caption(
         "**Fix:** open this app's ⚙ **Settings → Secrets** and set "
-        "`sample_csv_url` to the link ending in `gid=342765187`. The app "
+        "`sample_csv_url` to the link of this round's `data_entry` tab (it ends in "
+        "`gid=<number>`; it must have the `pid` and `phone_sample_status` columns). The app "
         "restarts on its own. Locally the same line lives in "
         "`dashboard/.streamlit/secrets.toml`."
     )
@@ -601,6 +603,12 @@ _enum_names = (list(enum_roster["name"]) if len(enum_roster) else
                sorted({n for n in subs.get("enum_name", pd.Series(dtype=str)).astype(str).str.strip()
                        if n} - {review.editor_name()}))
 _asg_checks = assign.checks(summary, subs, _asg)
+# Fieldwork slips (slips.py): no enumerator, someone else called an assigned
+# pid, called after completing, empty call code. Whole roster, every day;
+# Do now counts today's and 🛂 Supervisor review → 🧾 Slips lists them.
+_slips = slips.find_slips(subs, decisions, name_map)
+_slips_today = slips.on_day(_slips, assign.utc_now().date())
+n_slips_today = sum(len(v) for v in _slips_today.values())
 cases_roster = cases
 
 
@@ -806,9 +814,9 @@ with tab_summary:
             (len(_asg_checks["unassigned"]), "called without being assigned", ORANGE,
              "table below"),
             (len(_early), "called before the supervisor ticked ✔ done", ORANGE,
-             "sent back · table below")]
-    # (Who makes a call does not matter: a pid first called by someone other
-    # than the enumerator it was assigned to is not flagged.)
+             "sent back · table below"),
+            (n_slips_today, "fieldwork slips today", ORANGE,
+             "no name, other caller, after complete, no code · 🛂 Supervisor review → 🧾 Slips")]
     st.divider()
     if any(f[0] for f in _fix):
         st.subheader("⚠️ To fix")
@@ -1878,7 +1886,7 @@ with tab_archive:
 # ============================================================================
 with tab_review:
     review_tab.render(summary, subs, open_with_buckets(cases_roster, summary),
-                      decisions, decisions_meta)
+                      decisions, decisions_meta, slips_found=_slips)
 
 # ============================================================================
 # TAB 8 — GUIDE (how to read every tab, queue, flag and code) — guide.html
