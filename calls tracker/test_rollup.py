@@ -296,6 +296,19 @@ def check_new_round_tabs(fails):
        recognise_tab(old, roster, "data_entry") != "data_entry")
 
 
+def check_list_dates(fails):
+    """calllist.py: a list's call days when date_recruited is blank, and
+    list names written 04Dec-04."""
+    import datetime as dt
+    from calllist import active_lists, assigned_list_number
+    ok = lambda name, cond: None if cond else fails.append(f"[list dates] {name}")
+    r = pd.DataFrame({"pid": list("abcd"), "date_recruited": ["", "", "", "garbage"],
+                      "assigned_list": ["03Dec-D5", "04Dec-D4", "03Dec-D4", "05Dec-04"]})
+    ok("blank date_recruited: the date in the list name is used",
+       active_lists(r, dt.date(2026, 12, 8)) == ["03Dec-D4", "03Dec-D5", "04Dec-D4"])
+    ok("05Dec-04 is day 4", list(assigned_list_number(pd.Series(["05Dec-04", "03Nov-D4"]))) == ["4", "4"])
+    ok("05Dec-04 is called from 9 Dec", "05Dec-04" in active_lists(r, dt.date(2026, 12, 9)))
+
 def check_reopen(fails):
     """review.py: a validated (final) closure that is reopened goes back to its
     last open state, is listed as reactivated until the next call, and needs
@@ -731,6 +744,7 @@ def main():
     check_decision_list_info(fails)
     check_form_labels(fails)
     check_new_round_tabs(fails)
+    check_list_dates(fails)
     check_attendance(fails)
     check_lists_due(fails)
     check_active_lists_and_done(fails)

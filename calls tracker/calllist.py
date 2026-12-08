@@ -19,8 +19,22 @@ def assigned_list_number(s):
     exactly as the sheet writes it."""
     s = pd.Series(s).fillna("").astype(str).str.strip()
     after_d = s.str.extract(r"(?i)(?:d|day)\s*(\d+)\s*$")[0]
+    # "04Dec-04" / "04Dec- 4": the number after the dash, when there is no D
+    after_dash = s.str.extract(r"^\d{1,2}[A-Za-z]{3}\s*-\s*0*(\d+)\s*$")[0]
     plain = s.str.extract(r"^(\d+)$")[0]
-    return after_d.fillna(plain).fillna("")
+    return after_d.fillna(after_dash).fillna(plain).fillna("").astype(str)
+
+
+def list_date(s, today=None):
+    """The recruitment date written in the list name ("04Dec-D4" -> 4 Dec), as a
+    Timestamp; NaT when the name has none. The year is the one that puts the
+    date closest before `today` (a "28Dec" list read in January is last year's)."""
+    s = pd.Series(s).fillna("").astype(str).str.strip()
+    t = pd.Timestamp(today or pd.Timestamp.now(tz="UTC").date())
+    dm = s.str.extract(r"^(\d{1,2}[A-Za-z]{3})")[0]
+    d = pd.to_datetime(dm + str(t.year), format="%d%b%Y", errors="coerce")
+    late = d > t + pd.Timedelta(days=31)
+    return d.where(~late, d - pd.DateOffset(years=1))
 
 
 def with_list_order(df):
@@ -40,9 +54,13 @@ def with_list_order(df):
     if "date_recruited" in out.columns:
         rec = parse_dates(out["date_recruited"])
         rec.index = out.index
-        out["_rec"] = rec
     else:
-        out["_rec"] = pd.NaT
+        rec = pd.Series(pd.NaT, index=out.index, dtype="datetime64[ns]")
+    # A blank or unreadable date_recruited: the date in the list name instead
+    # ("04Dec-D4" was recruited on 4 Dec), so the list still has call days.
+    name_d = list_date(out["assigned_list"])
+    name_d.index = out.index
+    out["_rec"] = pd.to_datetime(rec, errors="coerce").fillna(name_d)
     return out
 
 
