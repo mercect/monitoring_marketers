@@ -1165,10 +1165,14 @@ with tab_action:
             # Revised: no status (always ACTIVE), no callback_when / callback_due
             # (a hold or drop carries no appointment, so they were always blank),
             # rsd_reason + last_comment merged into comments.
-            "Resume":       ["pid", "callcode", "active_partialsave", "tab_id",
-                             "last_section", "topup_received", "topup_total", "topups",
-                             "total_attempts", "shifts_to_try", "days_open", "last_contact_date",
-                             "last_submission_time", "enumerator", "comments"],
+            # What the enumerator needs first, at the left: which tablet, how
+            # far it got (section and question), the top-ups already paid,
+            # when it was last touched and the comments. The rest after.
+            "Resume":       ["pid", "tab_id", "last_section", "last_question",
+                             "topup_received", "topup_total", "topups",
+                             "last_submission_time", "comments", "callcode",
+                             "active_partialsave", "total_attempts", "shifts_to_try",
+                             "days_open", "last_contact_date", "enumerator"],
             # Revised: no status (the callcode says it), no callback_when (callbacks
             # never come here, so always blank), no active_partialsave (held
             # partials go to Resume, so always No), comments merged. No
@@ -1196,6 +1200,12 @@ with tab_action:
                 rows = rows.drop(columns=[c for c in _tpq.columns if c != "pid" and c in rows.columns])                            .merge(_tpq, on="pid", how="left")
                 rows["topup_received"] = rows["topup_received"].fillna("No")
                 rows["topups"] = rows["topups"].fillna("")
+                # last_question: "In which question has the participant
+                # stopped?" from the latest Long Survey (the question's variable
+                # name). Blank for a partial still held on the tablet.
+                _lq = latest_answers(subs, ["last_question"])[["pid", "last_question"]]
+                rows = rows.drop(columns=[c for c in ("last_question",) if c in rows.columns])                            .merge(_lq, on="pid", how="left")
+                rows["last_question"] = rows["last_question"].fillna("")
             elif key == "Keep calling":
                 # To keep calling + the hard to reach (bucket Review), one pile;
                 # hard_to_reach says why a pid is flagged.
