@@ -71,10 +71,13 @@ TYPES = {"validation": {"confirmed", "corrected", "sent_back"},
          "assignment": {"assigned", "unassigned"},
          # the supervisor confirms they acted on a case in To be revised;
          # changes no status, note or queue
-         "followup": {"actioned"}}
+         "followup": {"actioned"},
+         # a To fix item (Calls summary) the supervisor has seen and can do
+         # nothing more about; changes no status, note or queue
+         "ack": {"seen"}}
 # Entry types that are paperwork: never the "newest entry" that decides a
 # pid's note, validation or reactivation.
-PAPERWORK = {"assignment", "followup"}
+PAPERWORK = {"assignment", "followup", "ack"}
 FINAL_VALIDATION = {"confirmed", "corrected"}
 NOTE_ACTIONS = {"sent_back", "keep_trying", "reopened"}
 # Entries that send a case back to the call piles (status ACTIVE in the review
@@ -418,6 +421,22 @@ def notes_by_pid(decisions):
     lp = lp[lp["sup_action"].isin(NOTE_ACTIONS) & lp["sup_comment"].ne("")]
     return {p: f"{c} ({str(t)[:10]})" for p, c, t in
             zip(lp["pid"], lp["sup_comment"], lp["sup_time"])}
+
+
+def acknowledged(decisions):
+    """The To fix items marked ✔ seen: their sup_ref_key (check:pid:when)."""
+    if decisions is None or decisions.empty:
+        return set()
+    d = decisions[decisions["sup_type"] == "ack"]
+    return set(d["sup_ref_key"].astype(str).str.strip())
+
+
+def fix_key(check, pid, when):
+    """The id of one To fix item: which check, which pid, and the time of the
+    event. A new event on the same pid (another call) gets a new id, so it is
+    flagged again even after the earlier one was marked seen."""
+    w = "" if when is None or (isinstance(when, float) and pd.isna(when)) else str(when)
+    return f"{check}:{str(pid).strip()}:{w.strip()}"
 
 
 def decided_open(decisions):

@@ -800,11 +800,28 @@ with tab_summary:
     # revised: the call went ahead without the note being confirmed. After the
     # tick, calls are normal work and are not flagged.
     _early = review.called_before_done(decisions, subs)
+    # ✔ seen: items a supervisor marked as seen (nothing more to do) leave the
+    # section; a new event on the same pid (another call) is flagged again.
+    _acked = review.acknowledged(decisions)
+
+    def _unseen(rows, check, when_col):
+        if rows is None or len(rows) == 0:
+            return rows, 0
+        when = rows[when_col] if when_col in rows.columns else pd.Series("", index=rows.index)
+        keys = [review.fix_key(check, p, w) for p, w in zip(rows["pid"], when)]
+        rows = rows.assign(_ack=keys)
+        seen = rows["_ack"].isin(_acked)
+        return rows[~seen], int(seen.sum())
+    _rc, _n_seen_rc = _unseen(_rc, "after_complete", "last_submission_time")
+    _ac, _n_seen_ac = _unseen(_ac, "after_close", "last_submission_time")
+    _early, _n_seen_early = _unseen(_early, "before_done", "called_at")
+    _un, _n_seen_un = _unseen(_asg_checks["unassigned"], "unassigned", "first_call_at")
+    _n_seen = _n_seen_rc + _n_seen_ac + _n_seen_early + _n_seen_un
     _fix = [(len(_sent_back), "sent back by the Data Team to revise", RED,
              "call first · 🔁 To be revised"),
             (len(_rc), "called again after completing", RED, "table below"),
             (len(_ac), "called after a supervisor closed them", RED, "table below"),
-            (len(_asg_checks["unassigned"]), "called without being assigned", ORANGE,
+            (len(_un), "called without being assigned", ORANGE,
              "table below"),
             (len(_early), "called before the supervisor ticked ✔ done", ORANGE,
              "sent back · table below")]
@@ -816,28 +833,74 @@ with tab_summary:
         flag_tiles([f for f in _fix if f[0]])
     else:
         st.subheader("✅ Nothing to fix")
-    if len(_rc):
-        st.markdown(f"**Called again after completing ({len(_rc)})**")
-        ch.dataframe(_rc[[c for c in ["pid", "route_recruited", "enumerator",
-                                      "current_callcode", "total_attempts",
-                                      "last_submission_time"] if c in _rc.columns]],
-                     width="stretch", hide_index=True)
-    if len(_ac):
-        st.markdown(f"**Called after a supervisor closed them ({len(_ac)})**")
-        ch.dataframe(_ac[[c for c in ["pid", "route_recruited", "enumerator",
-                                      "current_callcode", "calls_after_close",
-                                      "last_submission_time"] if c in _ac.columns]],
-                     width="stretch", hide_index=True)
+    _ack_sups = enumerators.supervisors(enum_roster)
+    _ack_problem = review.writer_problem()
+    if "ack_round" not in st.session_state:
+        st.session_state["ack_round"] = 0
+    if st.session_state.get("ack_flash"):
+        st.success(st.session_state.pop("ack_flash"))
 
-    if len(_early):
-        st.markdown(f"**Called before the supervisor ticked ✔ done ({len(_early)})**")
-        ch.dataframe(_early, width="stretch", hide_index=True)
-    _un = _asg_checks["unassigned"]
-    if len(_un):
-        st.markdown(f"**Called without being assigned ({len(_un)})**")
-        _u = _un.assign(first_call_at=pd.to_datetime(_un["first_call_at"]).dt.strftime("%d %b %H:%M"))
-        ch.dataframe(_u.rename(columns={"first_caller": "called_by"}), width="stretch",
-                     hide_index=True)
+    def _fix_table(title, rows, cols, check, rename=None):
+        """One To fix table with a ✔ seen tick: tick, choose who, save. Saved
+        in the decisions log (ack / seen); the item then leaves this list."""
+        if rows is None or rows.empty:
+            return
+        st.markdown(f"**{title} ({len(rows)})**")
+        show = rows[[c for c in cols if c in rows.columns]].rename(columns=rename or {})
+        show.insert(0, "seen", False)
+        r = st.session_state["ack_round"]
+        with st.form(f"ack_form_{check}_{r}", border=False):
+            ed = ch.data_editor(
+                show, hide_index=True, width="stretch", key=f"ack_ed_{check}_{r}",
+                disabled=[c for c in show.columns if c != "seen"],
+                column_config={"seen": st.column_config.CheckboxColumn(
+                    "✔ seen", width="small",
+                    help="Tick once you have seen it and nothing more can be done. It "
+                         "leaves this list; a new call on the pid flags it again.")})
+            c1, c2 = st.columns([2, 1])
+            by = c1.selectbox("Seen by", _ack_sups, index=None, key=f"ack_by_{check}_{r}",
+                              placeholder="Who saw it (goes into the log)") or ""
+            go = c2.form_submit_button("✔ Mark ticked as seen", disabled=bool(_ack_problem))
+        if go:
+            picked = rows.loc[ed.index[ed["seen"].astype(bool)]]
+            if picked.empty:
+                st.warning("Tick at least one row first.")
+            elif not by.strip():
+                st.warning("Choose who saw it (Seen by), then save again.")
+            else:
+                try:
+                    review.append_decisions([
+                        {"sup_time": review.now_text(), "sup_by": by.strip(), "pid": p,
+                         "sup_type": "ack", "sup_action": "seen", "sup_comment": title,
+                         "sup_ref_key": k}
+                        for p, k in zip(picked["pid"], picked["_ack"])])
+                except Exception as e:
+                    st.error(f"Not saved — {e}")
+                else:
+                    st.session_state["ack_round"] += 1
+                    st.session_state["ack_flash"] = (f"✔ Marked {len(picked)} as seen: "
+                                                     + ", ".join(picked["pid"].astype(str)))
+                    st.cache_data.clear()
+                    st.rerun()
+
+    _fix_table("Called again after completing", _rc,
+               ["pid", "route_recruited", "enumerator", "current_callcode",
+                "total_attempts", "last_submission_time"], "after_complete")
+    _fix_table("Called after a supervisor closed them", _ac,
+               ["pid", "route_recruited", "enumerator", "current_callcode",
+                "calls_after_close", "last_submission_time"], "after_close")
+    if _early is not None and len(_early):
+        _fix_table("Called before the supervisor ticked ✔ done", _early,
+                   [c for c in _early.columns if c != "_ack"], "before_done")
+    if _un is not None and len(_un):
+        _fix_table("Called without being assigned",
+                   _un.assign(first_call_at=pd.to_datetime(_un["first_call_at"])
+                              .dt.strftime("%d %b %H:%M")),
+                   [c for c in _un.columns if c != "_ack"], "unassigned",
+                   rename={"first_caller": "called_by"})
+    if _n_seen:
+        st.caption(f"✔ {_n_seen} item(s) already marked as seen are hidden "
+                   "(they are in the decisions log, type ack).")
 
     # ---- 3. PROGRESS: per call list, overall and today -------------------------
     # Same layout as Do now: one line per list (newest first, after all lists
@@ -1947,6 +2010,27 @@ with st.expander("🔧 What this page is built from — sources, filters, checks
     _rows.append({"phone_sample_status": "TOTAL recruited", "pids": n_full,
                   "in the dashboard?": ""})
     ch.dataframe(pd.DataFrame(_rows), width="stretch", hide_index=True)
+    # Per call list: how many pids are in the dashboard, and the status of the
+    # ones that are not. A list missing from the 🔎 filter shows here why
+    # (e.g. its rows say "Eligible signed-up" with a typo, or are blank).
+    if "assigned_list" in summary_full.columns:
+        _lst = summary_full["assigned_list"].fillna("").astype(str).str.strip().replace("", "(blank)")
+        _in = summary_full["pid"].isin(set(summary["pid"]))
+        _by = pd.DataFrame({"assigned_list": _lst, "in": _in,
+                            "status": _status.reindex(summary_full.index).fillna("")
+                            .replace("", "(blank)")})
+        _tab = (_by.groupby("assigned_list")
+                .apply(lambda g: pd.Series({
+                    "pids on the tab": len(g),
+                    "in the dashboard": int(g["in"].sum()),
+                    "not counted (their phone_sample_status)": ", ".join(
+                        f"{k} ×{v}" for k, v in g.loc[~g["in"], "status"].value_counts().items())}),
+                       include_groups=False)
+                .reset_index())
+        _tab = _tab.iloc[sorted(range(len(_tab)), key=lambda i: _list_key(_tab.at[i, "assigned_list"]),
+                                reverse=True)]
+        st.markdown("**By call list** — a list missing from the 🔎 filter has no pid counted here")
+        ch.dataframe(_tab, width="stretch", hide_index=True)
     st.caption("Every figure on this page is denominated on the **Eligible - signed up** "
                "pool. Refusals and ineligibles cannot be called, so they are excluded — "
                "they are counted here so the three add back up to everyone recruited.")

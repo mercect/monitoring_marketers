@@ -309,6 +309,22 @@ def check_list_dates(fails):
     ok("05Dec-04 is day 4", list(assigned_list_number(pd.Series(["05Dec-04", "03Nov-D4"]))) == ["4", "4"])
     ok("05Dec-04 is called from 9 Dec", "05Dec-04" in active_lists(r, dt.date(2026, 12, 9)))
 
+def check_fix_seen(fails):
+    """review.py: To fix items marked seen are remembered by check, pid and
+    event time; a new event on the same pid is a new item."""
+    import warnings
+    warnings.filterwarnings("ignore", message="No runtime found")
+    from review import acknowledged, fix_key, clean_log, COLUMNS, notes_by_pid, decided_open
+    ok = lambda name, cond: None if cond else fails.append(f"[fix seen] {name}")
+    k = fix_key("after_complete", " FM1 ", "2026-12-08 10:00")
+    d = clean_log(pd.DataFrame([dict(zip(COLUMNS, ["2026-12-08 11:00:00", "Sup", "FM1", "ack", "seen",
+                                                   "", "Called again after completing", k, "", "", ""]))]))
+    ok("the seen row is kept by the log", len(d) == 1)
+    ok("it is read back", k in acknowledged(d))
+    ok("a later call on the same pid is a new item",
+       fix_key("after_complete", "FM1", "2026-12-08 15:00") not in acknowledged(d))
+    ok("seen is paperwork: no note, no decision", notes_by_pid(d) == {} and decided_open(d) == set())
+
 def check_reopen(fails):
     """review.py: a validated (final) closure that is reopened goes back to its
     last open state, is listed as reactivated until the next call, and needs
@@ -745,6 +761,7 @@ def main():
     check_form_labels(fails)
     check_new_round_tabs(fails)
     check_list_dates(fails)
+    check_fix_seen(fails)
     check_attendance(fails)
     check_lists_due(fails)
     check_active_lists_and_done(fails)
