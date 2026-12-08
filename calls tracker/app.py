@@ -214,8 +214,11 @@ def queue_flags(key, rows, red=None):
     if key == "Resume":
         held = num("active_partialsave") == 1
         tab = rows.get("tab_id", pd.Series("", index=rows.index)).fillna("").astype(str).str.strip()
+        paid = rows.get("topup_received", pd.Series("", index=rows.index)).astype(str)
         return [(int(held.sum()), "held on a tablet now", BLUE),
-                (int((held & tab.eq("")).sum()), "no tablet id", RED)]
+                (int((held & tab.eq("")).sum()), "no tablet id", RED),
+                (int(paid.eq("Yes").sum()), "top-up already received", GREEN),
+                (int(paid.eq("No").sum()), "no top-up yet", ORANGE)]
     if key == "Review":
         return [(int((num("total_attempts") > ATTEMPTS_MAX).sum()),
                  f"more than {ATTEMPTS_MAX} attempts", RED),
@@ -1163,7 +1166,8 @@ with tab_action:
             # (a hold or drop carries no appointment, so they were always blank),
             # rsd_reason + last_comment merged into comments.
             "Resume":       ["pid", "callcode", "active_partialsave", "tab_id",
-                             "last_section", "total_attempts", "times_dropped",
+                             "last_section", "topup_received", "topup_total", "topups",
+                             "total_attempts", "times_dropped",
                              "times_rescheduled", "times_noanswer", "times_off",
                              "shifts_to_try", "days_open", "last_contact_date",
                              "last_submission_time", "enumerator", "comments"],
@@ -1188,6 +1192,12 @@ with tab_action:
             # escalated, so the Callback bucket is already the whole list.
             if key == "Resume":
                 rows = open_cases[open_cases["resume_queue"] == 1].copy()
+                # Top-ups already paid (Long Survey partial or the Communications
+                # form's partial-save log, rs_topup), so nobody pays twice.
+                _tpq = topups_by_pid(subs)[["pid", "topup_received", "topup_total", "topups"]]
+                rows = rows.drop(columns=[c for c in _tpq.columns if c != "pid" and c in rows.columns])                            .merge(_tpq, on="pid", how="left")
+                rows["topup_received"] = rows["topup_received"].fillna("No")
+                rows["topups"] = rows["topups"].fillna("")
             elif key == "Keep calling":
                 # To keep calling + the hard to reach (bucket Review), one pile;
                 # hard_to_reach says why a pid is flagged.
