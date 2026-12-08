@@ -833,20 +833,25 @@ with tab_summary:
         flag_tiles([f for f in _fix if f[0]])
     else:
         st.subheader("✅ Nothing to fix")
-    _ack_sups = enumerators.supervisors(enum_roster)
-    _ack_problem = review.writer_problem()
+    # Only the editor (the Data Team supervisor who unlocked editing in
+    # 🛂 Supervisor review) marks items as seen; everyone else sees the tables.
+    _ack_can = review.editor_unlocked() and not review.writer_problem()
     if "ack_round" not in st.session_state:
         st.session_state["ack_round"] = 0
     if st.session_state.get("ack_flash"):
         st.success(st.session_state.pop("ack_flash"))
 
     def _fix_table(title, rows, cols, check, rename=None):
-        """One To fix table with a ✔ seen tick: tick, choose who, save. Saved
-        in the decisions log (ack / seen); the item then leaves this list."""
+        """One To fix table with a ✔ seen tick for the editor: tick, save.
+        Saved in the decisions log (ack / seen) under the editor's name; the
+        item then leaves this list. Read-only for everyone else."""
         if rows is None or rows.empty:
             return
         st.markdown(f"**{title} ({len(rows)})**")
         show = rows[[c for c in cols if c in rows.columns]].rename(columns=rename or {})
+        if not _ack_can:
+            ch.dataframe(show, width="stretch", hide_index=True)
+            return
         show.insert(0, "seen", False)
         r = st.session_state["ack_round"]
         with st.form(f"ack_form_{check}_{r}", border=False):
@@ -857,16 +862,12 @@ with tab_summary:
                     "✔ seen", width="small",
                     help="Tick once you have seen it and nothing more can be done. It "
                          "leaves this list; a new call on the pid flags it again.")})
-            c1, c2 = st.columns([2, 1])
-            by = c1.selectbox("Seen by", _ack_sups, index=None, key=f"ack_by_{check}_{r}",
-                              placeholder="Who saw it (goes into the log)") or ""
-            go = c2.form_submit_button("✔ Mark ticked as seen", disabled=bool(_ack_problem))
+            go = st.form_submit_button(f"✔ Mark ticked as seen (as {review.editor_name()})")
         if go:
             picked = rows.loc[ed.index[ed["seen"].astype(bool)]]
+            by = review.editor_name()
             if picked.empty:
                 st.warning("Tick at least one row first.")
-            elif not by.strip():
-                st.warning("Choose who saw it (Seen by), then save again.")
             else:
                 try:
                     review.append_decisions([
@@ -883,6 +884,9 @@ with tab_summary:
                     st.cache_data.clear()
                     st.rerun()
 
+    if any(f[0] for f in _fix) and not _ack_can:
+        st.caption("🔒 Only the Data Team supervisor can mark these as seen: unlock "
+                   "editing in 🛂 Supervisor review (🔒 Unlock editing).")
     _fix_table("Called again after completing", _rc,
                ["pid", "route_recruited", "enumerator", "current_callcode",
                 "total_attempts", "last_submission_time"], "after_complete")
