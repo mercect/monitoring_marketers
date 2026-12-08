@@ -1167,9 +1167,7 @@ with tab_action:
             # rsd_reason + last_comment merged into comments.
             "Resume":       ["pid", "callcode", "active_partialsave", "tab_id",
                              "last_section", "topup_received", "topup_total", "topups",
-                             "total_attempts", "times_dropped",
-                             "times_rescheduled", "times_noanswer", "times_off",
-                             "shifts_to_try", "days_open", "last_contact_date",
+                             "total_attempts", "shifts_to_try", "days_open", "last_contact_date",
                              "last_submission_time", "enumerator", "comments"],
             # Revised: no status (the callcode says it), no callback_when (callbacks
             # never come here, so always blank), no active_partialsave (held
