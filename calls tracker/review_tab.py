@@ -183,6 +183,24 @@ def render(summary, subs, open_cases, decisions, dmeta):
     _asg = assign.assignments(decisions)
     waiting = _asg[~_asg["pid"].isin(set(assign.first_calls(subs)["pid"]))]
 
+    # Call list filter, for every section but the log: one list or several,
+    # all of them when nothing is picked. The counts on the sections follow it.
+    _pl = (summary.drop_duplicates("pid").set_index("pid")["assigned_list"]
+           .fillna("").astype(str).str.strip()
+           if "assigned_list" in summary.columns else pd.Series(dtype=str))
+    todo = todo.assign(assigned_list=todo["pid"].map(_pl).fillna("")) if "pid" in todo else todo
+    others = others.assign(assigned_list=others["pid"].map(_pl).fillna("")) if "pid" in others else others
+    _lists = sorted({v for df in (todo, others, closed) if "assigned_list" in df
+                     for v in df["assigned_list"].fillna("").astype(str).str.strip() if v}
+                    | {v for v in waiting["pid"].map(_pl).dropna() if v},
+                    key=_list_order)
+    chosen = st.multiselect("Call list", _lists, key="review_lists",
+                            placeholder="All call lists")
+    if chosen:
+        _in = lambda df: df[df["assigned_list"].isin(chosen)] if "assigned_list" in df else df
+        todo, others, closed = _in(todo), _in(others), _in(closed)
+        waiting = waiting[waiting["pid"].map(_pl).isin(chosen)]
+
     section = st.radio("Section", [f"✔ To validate ({len(todo)})",
                                    f"🔁 Reopen a final closure ({len(closed)})",
                                    f"↩ Undo an assignment ({len(waiting)})",
@@ -199,6 +217,14 @@ def render(summary, subs, open_cases, decisions, dmeta):
         _log(decisions)
 
 
+def _list_order(v):
+    """Call lists by the date in their name, then the name ('03Dec-D4' <
+    '03Dec-D5' < '04Dec-D4'); names without a date first."""
+    from calllist import list_date
+    d = list_date([v]).iloc[0]
+    return (pd.notna(d), d if pd.notna(d) else pd.Timestamp(0), v)
+
+
 # -----------------------------------------------------------------------------
 # Which cases need validating (for now; completes get their own check later):
 #   1. any pid an ENUMERATOR closed with a 0_ code, not validated yet
@@ -210,7 +236,7 @@ CLOSED_BY_ENUM = "🛑 Closed by enumerator (0_)"
 TO_RESUME = "▶️ To be resumed (partial saved)"
 TO_REVIEW = "🔎 To be reviewed"
 GROUPS = [CLOSED_BY_ENUM, TO_RESUME, TO_REVIEW]
-LIST_COLS = ["pid", "why", "callcode", "enumerator", "last_submission_time",
+LIST_COLS = ["assigned_list", "pid", "why", "callcode", "enumerator", "last_submission_time",
              "last_comment", "flag"]
 
 
