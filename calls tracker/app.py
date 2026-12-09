@@ -1465,13 +1465,12 @@ with tab_attend:
     _chk, _calls, _typed = attendance.align_names(_day, _sch, _chk, _calls)
     _rows = attendance.day_table(_day, _sch, _chk, _calls,
                                  known=set(name_map.values()) if name_map else None,
-                                 typed=_typed)
+                                 typed=_typed, now=pd.Timestamp.now(tz="UTC").tz_localize(None))
     if _rows.empty:
         st.info("Nobody planned, checked in or calling on this day.")
     else:
         # One tile per planned shift: checked in / expected. Green = everyone,
         # orange = some, red = nobody, grey = the shift has not started yet.
-        # Then the one count that needs action: people on the wrong list.
         _plan = _rows[_rows["planned_list"] != ""]
         _now = pd.Timestamp.now(tz="UTC").tz_localize(None)
 
@@ -1488,12 +1487,10 @@ with tab_attend:
             _hint = (f"starts {str(_sft).split('–')[0]}" if not _started
                      else "everyone in" if _k == _n else f"{_n - _k} not checked in")
             _tiles.append((f"{_k}/{_n}", f"Shift {_sft}", _col, _hint))
-        _tiles.append((int(_rows["flag"].str.contains("another list").sum()),
-                       "doing another list", ORANGE, "see the list under the table"))
         flag_tiles(_tiles)
 
         # The day's assignment: who should be on which list, per shift, and who
-        # is in (✅), not in yet (⏳) or calling another list (🟠).
+        # is in (✅) or not in yet (⏳).
         st.markdown("#### 📋 Assignment")
         _day_asg = attendance.assignment(_rows)
         # One colour per call list, the same in both tables, so who is on
@@ -1519,22 +1516,16 @@ with tab_attend:
             ch.dataframe(_by_list(_day_asg.sort_values(["_l", "_o"]).drop(columns=["_o", "_l"]), "list"),
                          hide_index=True, width="stretch",
                          column_config={"people": st.column_config.Column(
-                             help="✅ checked in · ⏳ not checked in · 🟠 calling another list",
+                             help="✅ checked in · ⏳ not checked in",
                              width="large")})
         st.markdown("#### 👥 Everyone today")
         ch.dataframe(_by_list(_rows, "planned_list"), hide_index=True, width="stretch",
                      column_config={"late_min": st.column_config.NumberColumn(format="%d"),
                                     "flag": st.column_config.Column(
-                                        help="🔴 no check-in · 🟠 calls on another list · "
+                                        help="🔴 no check-in · ⏳ shift not started yet · "
                                              "🔵 not on the schedule · 🟡 late · "
                                              "🟣 matched by a close spelling (add it to also_typed_as) · "
                                              "⚪ name not in the enumerators tab")})
-        _off = attendance.off_list_calls(_rows, _calls)
-        with st.expander(f"🟠 Calls on another list ({len(_off)})"):
-            st.caption("Each call on a pid whose list differs from the caller's planned "
-                       "list. A callback, a case sent back from Supervisor review or a "
-                       "pid you assigned can be a good reason.")
-            ch.dataframe(_off, hide_index=True, width="stretch")
 
 
 # ============================================================================

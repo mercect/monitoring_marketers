@@ -436,8 +436,9 @@ def check_attendance(fails):
     ok("only that day's calls", len(calls) == 3)
     t = at.day_table(day, sch, chk, calls, known=set(amap.values())).set_index("enumerator")
     ok("check-in spelling matched to the schedule", t.at["Salieu Nabay", "checked_in"] == "✅")
-    ok("one call on list, one on another", t.at["Salieu Nabay", "on_list"] == 1
-       and t.at["Salieu Nabay", "other_list"] == 1 and "another list" in t.at["Salieu Nabay", "flag"])
+    ok("attendance only: no other-list flag or columns",
+       "another list" not in " ".join(t["flag"]) and "other_list" not in t.columns
+       and t.at["Salieu Nabay", "calls"] == 2)
     ok("calling without check-in", "Calling without check-in" in t.at["Cy D", "flag"])
     ok("late flagged", "Late 40" in t.at["Ann B", "flag"] and "No check-in" not in t.at["Ann B", "flag"])
     ok("checked in but not planned", "Not on the schedule" in t.at["Di E", "flag"])
@@ -446,7 +447,15 @@ def check_attendance(fails):
     a = at.assignment(t.reset_index())
     d4 = a[a["list"] == "12Nov-D4"]
     ok("assignment groups by shift and list", len(a) == 3 and set(d4["checked_in"]) == {"1/1"})
-    ok("assignment marks who is off-list", "🟠 Salieu Nabay" in " ".join(a["people"]))
+    ok("assignment shows only in / not in", "🟠" not in " ".join(a["people"]))
+    # before the shift starts: ⏳ waiting, not 🔴 missing
+    w = at.day_table(day, sch, chk.iloc[0:0], calls.iloc[0:0],
+                     now=pd.Timestamp("2026-11-16 10:00")).set_index("enumerator")
+    ok("afternoon shift not started -> waiting", w.at["Salieu Nabay", "flag"].startswith("⏳ Shift starts 14:00"))
+    ok("morning shift started, no check-in -> red", w.at["Ann B", "flag"].startswith("🔴 No check-in"))
+    w = at.day_table(day, sch, chk.iloc[0:0], calls.iloc[0:0],
+                     now=pd.Timestamp("2026-11-17 10:00")).set_index("enumerator")
+    ok("a past day is never waiting", w.at["Salieu Nabay", "flag"].startswith("🔴"))
 
     # start_end_day_nov2026 as SurveyCTO writes it to the Sheet: blank
     # calculates must not drop a check-in.

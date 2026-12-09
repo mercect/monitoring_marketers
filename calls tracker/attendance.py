@@ -349,9 +349,13 @@ def align_names(day, schedule, checkins, calls):
     return checkins, calls, {p: " / ".join(s) for p, s in typed.items()}
 
 
-def day_table(day, schedule, checkins, calls, known=None, typed=None):
+def day_table(day, schedule, checkins, calls, known=None, typed=None, now=None):
     """One row per enumerator planned, checked in or calling on `day`.
-    typed: from align_names, the spelling a planned person was matched by."""
+    Attendance only: which list each pid belonged to is followed on the
+    Lists by enumerator tab, not here.
+    typed: from align_names, the spelling a planned person was matched by.
+    now: naive UTC time (Sierra Leone = GMT). On today, someone whose shift
+    has not started yet is ⏳ waiting, not 🔴 missing."""
     typed = typed or {}
     sch = schedule[schedule["date"] == day].drop_duplicates("enumerator")
     chk = checkins[checkins["date"] == day].drop_duplicates("enumerator")
@@ -368,19 +372,17 @@ def day_table(day, schedule, checkins, calls, known=None, typed=None):
         if c is not None and not str(c["arrived"]).strip():
             c = None                      # only an end-of-day form: no check-in
         mine = calls[calls["enumerator"] == n]
-        want = s["list_key"] if planned else ""
-        on = int((mine["list_key"] == want).sum()) if want else 0
-        other = mine[mine["list_key"] != want] if want else mine.iloc[0:0]
-        other_lists = ", ".join(f"{k or 'no list'} ×{v}" for k, v in
-                                other["list"].replace("", "no list").value_counts().items())
         late = c["late_min"] if c is not None else float("nan")
+        start = _hhmm(pd.Series([s["shift_start"]])).iloc[0] if planned else ""
+        waiting = (planned and c is None and not len(mine) and now is not None and start
+                   and day == now.date() and f"{now:%H:%M}" < start.zfill(5))
         flags = []
-        if planned and c is None:
+        if waiting:
+            flags.append(f"⏳ Shift starts {start}")
+        elif planned and c is None:
             flags.append("🔴 Calling without check-in" if len(mine) else "🔴 No check-in")
         if not planned:
             flags.append("🔵 Not on the schedule")
-        if planned and len(other):
-            flags.append(f"🟠 {len(other)} call(s) on another list")
         if c is not None and pd.notna(late) and late > LATE_MIN:
             flags.append(f"🟡 Late {int(late)} min")
         if n in typed:
@@ -402,31 +404,24 @@ def day_table(day, schedule, checkins, calls, known=None, typed=None):
             "topup_end": d["topup_end"] if d is not None else "",
             "balance_end": d["balance_end"] if d is not None else "",
             "calls": len(mine),
-            "on_list": on,
-            "other_list": len(other) if planned else len(mine),
-            "other_lists": other_lists,
             "flag": " · ".join(flags),
         })
     out = pd.DataFrame(rows, columns=["enumerator", "team", "planned_list", "shift", "checked_in",
                                       "arrived", "late_min", "tablet", "topup", "left",
-                                      "device_end", "topup_end", "balance_end", "calls", "on_list",
-                                      "other_list", "other_lists", "flag"])
-    order = out["flag"].map(lambda f: 0 if "🔴" in f else 1 if "🟠" in f else 2 if f else 3)
+                                      "device_end", "topup_end", "balance_end", "calls", "flag"])
+    order = out["flag"].map(lambda f: 0 if "🔴" in f else 2 if "⏳" in f else 1 if f else 3)
     return out.assign(_o=order).sort_values(["_o", "team", "enumerator"]).drop(columns="_o") \
               .reset_index(drop=True)
 
 
 def assignment(day_rows):
     """The plan for the day, one row per shift and list: how many are in out of
-    how many expected, and each person marked ✅ in, ⏳ not in, 🟠 calling
-    another list."""
+    how many expected, and each person marked ✅ in or ⏳ not in."""
     plan = day_rows[day_rows["planned_list"] != ""]
     if plan.empty:
         return pd.DataFrame(columns=["shift", "list", "checked_in", "people"])
 
     def mark(r):
-        if "another list" in r["flag"]:
-            return f"🟠 {r['enumerator']}"
         return f"{'✅' if r['checked_in'] == '✅' else '⏳'} {r['enumerator']}"
     rows = []
     for (shift, lst), g in plan.groupby(["shift", "planned_list"], sort=False):

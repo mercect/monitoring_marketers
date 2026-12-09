@@ -100,7 +100,7 @@ HELP = {
     "pid_list": "The list (assigned_list) of the pid called.",
     "time": "Time of the call.",
     "list": "Call list (assigned_list), e.g. 12Nov-D4.",
-    "people": "Who is planned: ✅ checked in · ⏳ not checked in · 🟠 calling another list.",
+    "people": "Who is planned: ✅ checked in · ⏳ not checked in.",
     # completed / partially completed
     "topup_amount": "Top-up sent (topup_rate; for a partial save, the resume top-up if that is the only one).",
     "topup_mobile_lab": "How the top-up was sent: Top Up or Mobile Money.",
