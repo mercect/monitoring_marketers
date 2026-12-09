@@ -1818,7 +1818,7 @@ with tab_partial:
 
         # ---- one row per partial save ---------------------------------------
         st.markdown("#### 📄 Every partial save")
-        pcols = [c for c in ["pid", "tab_id", "enumerator", "last_submission_time",
+        pcols = [c for c in ["assigned_list", "pid", "tab_id", "enumerator", "last_submission_time",
                              "topup_received", "topup_total", "topups", "partial_end_survey",
                              "current_status", "current_callcode",
                              "callback_when", "callback_due", "action_bucket",
