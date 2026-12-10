@@ -358,6 +358,15 @@ def check_reopen(fails):
     k = dec([("2026-11-04 08:00:00", "S", "B", "decision", "keep_trying", "", "evening", "b1")])
     ok("keep trying adds no row", len(apply_decisions(o, k)) == 1)
     ok("keep trying is listed in To be revised", list(reactivated(k, o, now)["pid"]) == ["B"])
+    # 📤 send the saved form (from To be resumed): listed in To be revised with
+    # its action, no extra row, and the form coming in takes it off
+    sf = dec([("2026-11-04 08:00:00", "Merce", "B", "decision", "send_form", "", "send it", "b1")])
+    r = reactivated(sf, o, now)
+    ok("send form adds no row", len(apply_decisions(o, sf)) == 1)
+    ok("send form is listed in To be revised",
+       list(r["pid"]) == ["B"] and r["sup_action"].iloc[0] == "send_form")
+    sent = pd.concat([o, pd.DataFrame([sub("B", 5, "4_D", "b5")])], ignore_index=True)
+    ok("the form coming in takes it off", reactivated(sf, sent, now).empty)
 
     # 📄 Everything else in Supervisor review: every called pid not waiting
     # for validation, by kind, and the corrections it can save.

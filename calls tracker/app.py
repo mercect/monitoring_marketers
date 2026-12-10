@@ -985,7 +985,9 @@ with tab_action:
         _closes["minutes"] = ((_now_rev - pd.to_datetime(_closes["reactivated_at"]))
                               .dt.total_seconds() // 60) if len(_closes) else []
         _rev_all = pd.concat(
-            [_react.assign(action="↩ back to work"),
+            [_react.assign(action=_react["sup_action"].map(
+                {"send_form": "📤 send the saved form"}).fillna("↩ back to work"))
+             .drop(columns=["sup_action"]),
              _closes.assign(action=lambda x: "⛔ closed " + x["closed_code"].astype(str)
                                              + ": stop calling")
              .drop(columns=["closed_code"])],
@@ -1186,6 +1188,50 @@ with tab_action:
                              "enumerator", "callcode", "comments"],
         }
 
+        # 📤 The supervisor (editor unlocked) ticks the partial saves the
+        # enumerators must send now: the supervisor decides which partials are
+        # sent, not the enumerator. Saved as decision / send_form with the
+        # note; each pid moves to 🔁 To be revised until the form comes in.
+        def _send_form_editor(rows):
+            rnd = st.session_state.setdefault("sendform_round", 0)
+            show = rows.copy()
+            show.insert(0, "send", False)
+            with st.form(f"sendform_{rnd}", border=False):
+                _sed = ch.data_editor(
+                    show, hide_index=True, width="stretch", key=f"sendform_editor_{rnd}",
+                    disabled=[c for c in show.columns if c != "send"],
+                    column_config={"send": st.column_config.CheckboxColumn(
+                        "📤 send", width="small",
+                        help="Tick to tell the enumerator to send this saved form now. "
+                             "It moves to 🔁 To be revised with your note.")})
+                _s1, _s2 = st.columns([3, 1])
+                _note = _s1.text_input("Note for the enumerator", value=review.SEND_FORM_NOTE,
+                                       key=f"sendform_note_{rnd}")
+                _sgo = _s2.form_submit_button("📤 Tell them to send", type="primary")
+            st.caption("📤 Supervisor only: tick the partial saves to send now and click "
+                       "**Tell them to send**. They move to 🔁 To be revised with the note, "
+                       "and leave it once the form comes in.")
+            if _sgo:
+                _pick = _sed[_sed["send"]]
+                if _pick.empty:
+                    st.warning("Tick at least one partial save first.")
+                    return
+                _k = review.status_keys(subs)
+                try:
+                    review.append_decisions([
+                        {"sup_time": review.now_text(), "sup_by": review.editor_name(),
+                         "pid": p, "sup_type": "decision", "sup_action": "send_form",
+                         "sup_comment": _note.strip() or review.SEND_FORM_NOTE,
+                         "sup_ref_key": _k.get(p, "")} for p in _pick["pid"]])
+                except Exception as e:
+                    st.error(f"Not saved — {e}")
+                else:
+                    st.session_state["sendform_round"] = rnd + 1
+                    st.session_state["revise_flash"] = (
+                        f"📤 {len(_pick)} to send, now in To be revised: " + ", ".join(_pick["pid"]))
+                    st.cache_data.clear()
+                    st.rerun()
+
         # One queue section: heading, flags, table. A function so 🔎 To be
         # reviewed and 📵 To keep calling can be drawn at the bottom (below).
         def _render_queue(key, label):
@@ -1263,8 +1309,11 @@ with tab_action:
             st.markdown(f"#### {label} ({len(rows)})")
             if len(rows):
                 flag_tiles(_flags)
-                ch.dataframe(style_overdue(yesno(rows), mask=_red),
-                             width="stretch", hide_index=True)
+                if key == "Resume" and _ack_can:
+                    _send_form_editor(yesno(rows))
+                else:
+                    ch.dataframe(style_overdue(yesno(rows), mask=_red),
+                                 width="stretch", hide_index=True)
                 if key in ("Callback", "Keep calling", "Review"):
                     _on_now_line(rows)
             else:

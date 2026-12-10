@@ -65,7 +65,10 @@ def set_pid_info(roster):
 
 TYPES = {"validation": {"confirmed", "corrected", "sent_back"},
          # reopened = any closed case put back to work by the supervisor
-         "decision": {"closed", "keep_trying", "reopened"},
+         # send_form = the supervisor tells the enumerator to send a saved
+         # partial form now (from ▶️ To be resumed): the supervisor decides
+         # which partials are sent, not the enumerator
+         "decision": {"closed", "keep_trying", "reopened", "send_form"},
          # a pid handed out for its first call (assign.py); changes no status.
          # unassigned = a supervisor undid it before anyone called the pid
          "assignment": {"assigned", "unassigned"},
@@ -79,12 +82,14 @@ TYPES = {"validation": {"confirmed", "corrected", "sent_back"},
 # pid's note, validation or reactivation.
 PAPERWORK = {"assignment", "followup", "ack"}
 FINAL_VALIDATION = {"confirmed", "corrected"}
-NOTE_ACTIONS = {"sent_back", "keep_trying", "reopened"}
+NOTE_ACTIONS = {"sent_back", "keep_trying", "reopened", "send_form"}
 # Entries that send a case back to the call piles (status ACTIVE in the review
 # tab): listed in "To be revised — Data Team checked" until someone calls the
 # pid again. keep_trying leaves an open case open, but it is a Data Team
 # instruction all the same.
-REACTIVATE = {"sent_back", "reopened", "keep_trying"}
+REACTIVATE = {"sent_back", "reopened", "keep_trying", "send_form"}
+# The note a send_form carries when the supervisor writes none.
+SEND_FORM_NOTE = "Send the saved form now (supervisor's decision)"
 
 # The 0_ codes a supervisor can close or correct with.
 CLOSE_CODES = {
@@ -586,7 +591,8 @@ def reactivated(decisions, subs, now):
     """Pids put back to work (sent back or reopened) that nobody has called
     since: pid, reactivated_at, reactivated_by, supervisor_note, minutes. Only
     the pid's NEWEST entry counts, so closing it again later takes it off."""
-    cols = ["pid", "reactivated_at", "reactivated_by", "supervisor_note", "minutes"]
+    cols = ["pid", "reactivated_at", "reactivated_by", "supervisor_note", "minutes",
+            "sup_action"]
     if decisions is None or decisions.empty or subs.empty:
         return pd.DataFrame(columns=cols)
     lp = latest_per_pid(decisions[~decisions["sup_type"].isin(PAPERWORK)])
@@ -625,4 +631,5 @@ def reactivated(decisions, subs, now):
                          "reactivated_by": waiting["sup_by"].values,
                          "supervisor_note": waiting["sup_comment"].values,
                          "minutes": waiting["minutes"].values,
+                         "sup_action": waiting["sup_action"].values,
                          "run_start": pd.to_datetime(waiting["run_start"]).values})[cols + ["run_start"]]
