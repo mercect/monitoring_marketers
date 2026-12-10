@@ -717,6 +717,12 @@ with tab_summary:
     # so nothing double-counts.
     n_resume_shown = int(ocb["resume_queue"].sum()) if len(ocb) else 0
     n_keep, n_review = int(cnt.get("Keep calling", 0)), int(cnt.get("Review", 0))
+    # What To keep calling LISTS: its buckets without the partial saves (those
+    # are resumed from ▶️ To be resumed). n_keep / n_review stay the exclusive
+    # buckets that `actionable` totals on.
+    _kc = (ocb[ocb["resume_queue"] != 1]["action_bucket"].value_counts() if len(ocb)
+           else pd.Series(dtype=int))
+    n_keep_shown, n_review_shown = int(_kc.get("Keep calling", 0)), int(_kc.get("Review", 0))
     # Never-called pids follow only the priority list (no call date
     # to filter on): summary_base, as in To be assigned.
     _unassigned = summary_base[(summary_base["case_state"] == "Not assigned")
@@ -785,9 +791,9 @@ with tab_summary:
               + [(n_skipped, "skipped in list order", RED, "assign now"),
                  (n_asg_late, f"assigned, not called in {assign.LATE_MINUTES} min",
                   RED, "📨 Assigned, not called yet")], "🆕 To be assigned")
-    _category("📵 Keep trying", n_keep + n_review,
-              [(n_keep, "to keep calling", BLUE),
-               (n_review, "hard to reach", ORANGE, "supervisor")],
+    _category("📵 Keep trying", n_keep_shown + n_review_shown,
+              [(n_keep_shown, "to keep calling", BLUE),
+               (n_review_shown, "hard to reach", ORANGE, "supervisor")],
               "📵 To keep calling")
     if SHOW_WHATSAPP:
         _category("📱 WhatsApp", n_whatsapp, [(n_whatsapp, "to message", BLUE)], "📱 WhatsApp")
@@ -1255,7 +1261,10 @@ with tab_action:
             elif key == "Keep calling":
                 # To keep calling + the hard to reach (bucket Review), one pile;
                 # hard_to_reach says why a pid is flagged.
-                rows = open_cases[open_cases["action_bucket"].isin(["Keep calling", "Review"])].copy()
+                # A partial save is resumed from ▶️ To be resumed, never re-dialled
+                # from here: held partials (resume_queue) are left out.
+                rows = open_cases[open_cases["action_bucket"].isin(["Keep calling", "Review"])
+                                  & (open_cases["resume_queue"] != 1)].copy()
                 _rr = rows.get("review_reason", pd.Series("", index=rows.index)).fillna("").astype(str)
                 _is_rev = rows["action_bucket"].eq("Review")
                 rows["hard_to_reach"] = [("🔎 " + (r or "check the code")) if v else ""
