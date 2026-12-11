@@ -296,6 +296,22 @@ def check_new_round_tabs(fails):
        recognise_tab(old, roster, "data_entry") != "data_entry")
 
 
+def check_list_windows(fails):
+    import datetime as dt
+    from calllist import list_windows, list_status
+    ok = lambda name, cond: None if cond else fails.append(f"[list windows] {name}")
+    r = pd.DataFrame({"pid": ["a", "b", "c"], "assigned_list": ["4Dec-D5", "4Dec-D5", "7Dec-D4"],
+                      "first_call_date": ["2026-12-09", "2026-12-09", "2026-12-11"],
+                      "last_call_day": ["2026-12-11", "2026-12-11", "2026-12-13"]})
+    w = list_windows(r).set_index("assigned_list")
+    ok("one row per list", len(w) == 2 and w.at["4Dec-D5", "last"] == dt.date(2026, 12, 11))
+    t = dt.date(2026, 12, 11)
+    ok("last day", list_status(w.at["4Dec-D5", "first"], w.at["4Dec-D5", "last"], t) == "last day")
+    ok("active", list_status(w.at["7Dec-D4", "first"], w.at["7Dec-D4", "last"], t) == "active")
+    ok("ended", list_status(dt.date(2026, 12, 7), dt.date(2026, 12, 9), t) == "ended")
+    ok("not started", list_status(dt.date(2026, 12, 12), dt.date(2026, 12, 14), t) == "not started")
+
+
 def check_list_dates(fails):
     """calllist.py: a list's call days when date_recruited is blank, and
     list names written 04Dec-04."""
@@ -779,6 +795,7 @@ def main():
     check_form_labels(fails)
     check_new_round_tabs(fails)
     check_list_dates(fails)
+    check_list_windows(fails)
     check_fix_seen(fails)
     check_attendance(fails)
     check_lists_due(fails)

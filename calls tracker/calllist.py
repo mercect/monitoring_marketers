@@ -104,6 +104,35 @@ def _sheet_day(s):
     return d.dt.date
 
 
+def list_windows(roster, days=3):
+    """One row per call list: assigned_list, first and last call day (dates).
+    Uses the roster's own first_call_date / last_call_day when it has them;
+    otherwise recruitment date + the list's day number, for `days` days."""
+    cols = ["assigned_list", "first", "last"]
+    if roster is None or roster.empty or "assigned_list" not in roster.columns:
+        return pd.DataFrame(columns=cols)
+    r = roster[roster["assigned_list"].fillna("").astype(str).str.strip().ne("")]
+    if r.empty:
+        return pd.DataFrame(columns=cols)
+    first, last = _window(r, days)
+    w = pd.DataFrame({"assigned_list": r["assigned_list"].astype(str).str.strip().values,
+                      "first": first.values, "last": last.values})
+    return (w.groupby("assigned_list", as_index=False).agg(first=("first", "min"), last=("last", "max"))
+            .assign(first=lambda x: x["first"].dt.date, last=lambda x: x["last"].dt.date)[cols])
+
+
+def list_status(first, last, today):
+    """Where a call list stands on `today`: "not started", "active", "last day"
+    (close it today) or "ended"."""
+    if pd.isna(first) or pd.isna(last):
+        return ""
+    if today < first:
+        return "not started"
+    if today > last:
+        return "ended"
+    return "last day" if today == last else "active"
+
+
 def active_lists(roster, today, days=3):
     """The call lists being worked on `today`: first call day <= today <= last
     call day. Uses the roster's own first_call_date / last_call_day when it has
@@ -113,6 +142,14 @@ def active_lists(roster, today, days=3):
     r = roster[roster["assigned_list"].fillna("").astype(str).str.strip().ne("")]
     if r.empty:
         return []
+    first, last = _window(r, days)
+    t = pd.Timestamp(today)
+    on = ((first <= t) & (t <= last)).fillna(False).values
+    return sorted(set(r.loc[on, "assigned_list"].astype(str).str.strip()))
+
+
+def _window(r, days):
+    """Per roster row: (first, last) call day as Timestamps (see list_windows)."""
     first = (_sheet_day(r["first_call_date"]) if "first_call_date" in r.columns
              else pd.Series(pd.NaT, index=r.index))
     first = pd.Series(first.values, index=r.index)
@@ -122,7 +159,4 @@ def active_lists(roster, today, days=3):
     fallback = pd.Series([f + pd.Timedelta(days=days - 1) if pd.notna(f) else pd.NaT for f in first],
                          index=r.index)
     last = last.where(last.notna(), fallback)
-    first, last = pd.to_datetime(first, errors="coerce"), pd.to_datetime(last, errors="coerce")
-    t = pd.Timestamp(today)
-    on = ((first <= t) & (t <= last)).fillna(False).values
-    return sorted(set(r.loc[on, "assigned_list"].astype(str).str.strip()))
+    return pd.to_datetime(first, errors="coerce"), pd.to_datetime(last, errors="coerce")

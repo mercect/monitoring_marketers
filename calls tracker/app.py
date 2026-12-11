@@ -20,6 +20,7 @@
 # indicators.py. This dashboard is the call-tracking / case-management view.
 # -----------------------------------------------------------------------------
 import pathlib
+import html
 import re
 
 import pandas as pd
@@ -38,7 +39,7 @@ import attendance
 import pace
 import column_help as ch
 import enumerators
-from calllist import (active_lists, assigned_list_number, first_call_date, lists_due,
+from calllist import (active_lists, list_windows, list_status, assigned_list_number, first_call_date, lists_due,
                       with_list_order)
 import review
 import review_tab
@@ -1547,10 +1548,10 @@ with tab_attend:
             _tiles.append((f"{_k}/{_n}", f"Shift {_sft}", _col, _hint))
         flag_tiles(_tiles)
 
-        # The day's assignment: who should be on which list, per shift, and who
-        # is in (✅) or not in yet (⏳).
-        st.markdown("#### 📋 Assignment")
-        _day_asg = attendance.assignment(_rows)
+        # The day's assignment: one card per call list, saying where the list
+        # stands (active, last day = close it today, ended) and who works it,
+        # by shift, each person ✅ checked in or ⏳ not yet.
+        st.markdown("#### 📋 Who is on each list")
         # One colour per call list, the same in both tables, so who is on
         # which list reads at a glance. Translucent: works in either theme.
         _LIST_TINTS = LIST_TINTS
@@ -1561,21 +1562,52 @@ with tab_attend:
             return df.style.apply(
                 lambda r: [f"background-color: {_tint.get(str(r[col]), '')}"] * len(r), axis=1
             ).format(na_rep="", precision=0)
-        if _tint:
-            st.markdown(" ".join(f'<span style="background:{c};padding:2px 10px;border-radius:6px;'
-                                 f'margin-right:6px;font-size:0.85rem">{v}</span>'
-                                 for v, c in _tint.items()), unsafe_allow_html=True)
-        if _day_asg.empty:
+        _plan_rows = _rows[_rows["planned_list"].astype(str).str.strip() != ""]
+        if _plan_rows.empty:
             st.caption("Nobody is planned on this day.")
         else:
-            # grouped by call list (oldest list first), then by shift start
-            _day_asg["_o"] = _day_asg["shift"].map(_start_min)
-            _day_asg["_l"] = _day_asg["list"].map({v: i for i, v in enumerate(_day_lists)})
-            ch.dataframe(_by_list(_day_asg.sort_values(["_l", "_o"]).drop(columns=["_o", "_l"]), "list"),
-                         hide_index=True, width="stretch",
-                         column_config={"people": st.column_config.Column(
-                             help="✅ checked in · ⏳ not checked in",
-                             width="large")})
+            _win = list_windows(summary).set_index("assigned_list")
+            _win.index = _win.index.map(attendance.list_key)
+            _ls = summary.drop_duplicates("pid").assign(
+                _k=lambda x: x["assigned_list"].map(attendance.list_key))
+            _open_st = _ls["current_status"].astype(str).str.upper().isin(["ACTIVE", "PENDING"])
+            _n_open = _ls[_open_st].groupby("_k").size()
+            _n_done = _ls[pd.to_numeric(_ls.get("is_complete", 0), errors="coerce")
+                          .fillna(0) == 1].groupby("_k").size()
+            _BADGE = {"active": ("🟢 ACTIVE", "#2f9e44"), "last day": ("🔴 LAST DAY: close today", "#e03131"),
+                      "ended": ("⚫ ENDED", "#495057"), "not started": ("⚪ NOT STARTED", "#868e96")}
+            _cards = []
+            for _lst in _day_lists:
+                _k = attendance.list_key(_lst)
+                _g = _plan_rows[_plan_rows["planned_list"] == _lst]
+                _in, _n = int((_g["checked_in"] == "✅").sum()), len(_g)
+                _f, _l = (_win.at[_k, "first"], _win.at[_k, "last"]) if _k in _win.index else (pd.NaT, pd.NaT)
+                _stt = list_status(_f, _l, _day)
+                _bt, _bc = _BADGE.get(_stt, ("", "#868e96"))
+                _span = (f"{_f:%d %b} – {_l:%d %b}" if pd.notna(_f) and pd.notna(_l) else "")
+                _when = (f"day {(_day - _f).days + 1} of {(_l - _f).days + 1}"
+                         if _stt in ("active", "last day") else _span)
+                _people = ""
+                for _sft in sorted(_g["shift"].unique(), key=_start_min):
+                    _p = _g[_g["shift"] == _sft].sort_values(["checked_in", "enumerator"],
+                                                             ascending=[False, True])
+                    _names = "".join(f'<div>{"✅" if c == "✅" else "⏳"} {html.escape(str(e))}</div>'
+                                     for e, c in zip(_p["enumerator"], _p["checked_in"]))
+                    _people += (f'<div style="margin-top:6px"><div style="font-size:.75rem;opacity:.65">'
+                                f'{html.escape(str(_sft))}</div>{_names}</div>')
+                _cards.append(
+                    f'<div style="flex:1 1 230px;max-width:340px;border-radius:10px;padding:10px 12px;'
+                    f'background:{_tint.get(_lst, "")};border-left:6px solid {_bc}">'
+                    f'<div style="font-size:1.15rem;font-weight:700">{html.escape(_lst)}</div>'
+                    f'<div style="font-size:.8rem;font-weight:700;color:{_bc}">{_bt}</div>'
+                    f'<div style="font-size:.75rem;opacity:.7">{_when}</div>'
+                    f'<div style="font-size:.85rem;margin-top:4px"><b>{_in}/{_n}</b> checked in · '
+                    f'{int(_n_open.get(_k, 0))} open · {int(_n_done.get(_k, 0))} complete</div>'
+                    f'{_people}</div>')
+            st.markdown('<div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px">'
+                        + "".join(_cards) + "</div>", unsafe_allow_html=True)
+            st.caption("🟢 active · 🔴 last day: close the list today · ⚫ ended (still planned!) · "
+                       "⚪ not started yet. ✅ checked in · ⏳ not checked in yet.")
         st.markdown("#### 👥 Everyone today")
         ch.dataframe(_by_list(_rows, "planned_list"), hide_index=True, width="stretch",
                      column_config={"late_min": st.column_config.NumberColumn(format="%d"),
