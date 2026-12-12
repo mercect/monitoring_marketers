@@ -12,7 +12,9 @@
 #             `eod_device_status_lab`, `eod_topup_status`, `eod_balance`.
 #   schedule  the plan: date | enumerator | team | shift_start | shift_end | list
 #             (one row per person per working day; list as in assigned_list,
-#             e.g. "12Nov-D4").
+#             e.g. "12Nov-D4"). Optional `Back Up` column: a second row for
+#             the person with 1 there makes them the back-up for that row's
+#             list, on top of their own list.
 #
 # For one day, every enumerator who was planned, checked in or made a call gets
 # a row: planned list and shift, check-in and arrival time, calls made, how
@@ -104,8 +106,19 @@ def _day(series):
     return out.values
 
 
+_YES = {"1", "1.0", "yes", "y", "true", "x", "✓", "✔", "backup", "back up", "back-up"}
+
+
+def backup_lists(v):
+    """The lists in a `backup` cell: "08Dec-D4, 08Dec-D5" -> both names."""
+    return [x.strip() for x in str(v or "").split(",") if x.strip()]
+
+
 def clean_schedule(raw, amap):
-    cols = ["date", "enumerator", "team", "shift", "list", "list_key", "shift_start"]
+    """One row per person per day: their own list, and in `backup` the list or
+    lists they are the back-up for (rows with 1 in the Back Up column). A
+    person who is only a back-up that day has a blank `list`."""
+    cols = ["date", "enumerator", "team", "shift", "list", "list_key", "shift_start", "backup"]
     if raw is None or raw.empty:
         return pd.DataFrame(columns=cols)
     r = raw.rename(columns=lambda c: str(c).strip().lower())
@@ -119,8 +132,29 @@ def clean_schedule(raw, amap):
     end = r.get("shift_end", pd.Series("", index=r.index)).astype(str).str.strip().values
     out["shift"] = [f"{a}–{b}" if a and b else a or b for a, b in zip(out["shift_start"], end)]
     out["list_key"] = out["list"].map(list_key)
+    flag = next((c for c in r.columns if re.sub(r"[^a-z]", "", c) == "backup"), None)
+    is_b = (r[flag].astype(str).str.strip().str.lower().isin(_YES).values if flag
+            else [False] * len(out))
+    out["backup"] = ""
+    out["_b"] = is_b
     out = out[out["date"].notna() & (out["enumerator"] != "")]
-    return one_row_each(out[cols].reset_index(drop=True))
+    main = one_row_each(out.loc[~out["_b"], cols].reset_index(drop=True))
+    back = out[out["_b"] & (out["list"] != "")]
+    if back.empty:
+        return main
+    own = dict(zip(zip(main["date"], main["enumerator"]), main["list_key"]))
+    extra, only = {}, []
+    for b in back.itertuples(index=False):
+        k = (b.date, b.enumerator)
+        if own.get(k) == b.list_key:
+            continue                      # already their own list
+        if k not in own and k not in extra:
+            only.append({**{c: getattr(b, c) for c in cols}, "list": "", "list_key": ""})
+        if b.list not in extra.setdefault(k, []):
+            extra[k].append(b.list)
+    main = pd.concat([main, pd.DataFrame(only, columns=cols)], ignore_index=True) if only else main
+    main["backup"] = [", ".join(extra.get(k, [])) for k in zip(main["date"], main["enumerator"])]
+    return main[cols]
 
 
 _BLANK = {"", "nan", "none", "null", "."}
@@ -393,6 +427,7 @@ def day_table(day, schedule, checkins, calls, known=None, typed=None, now=None):
             "enumerator": n,
             "team": s["team"] if planned else "",
             "planned_list": s["list"] if planned else "",
+            "backup_list": s.get("backup", "") if planned else "",
             "shift": s["shift"] if planned else (c["shift_form"] if c is not None else ""),
             "checked_in": "✅" if c is not None else "—",
             "arrived": c["arrived"] if c is not None else "",
@@ -406,7 +441,7 @@ def day_table(day, schedule, checkins, calls, known=None, typed=None, now=None):
             "calls": len(mine),
             "flag": " · ".join(flags),
         })
-    out = pd.DataFrame(rows, columns=["enumerator", "team", "planned_list", "shift", "checked_in",
+    out = pd.DataFrame(rows, columns=["enumerator", "team", "planned_list", "backup_list", "shift", "checked_in",
                                       "arrived", "late_min", "tablet", "topup", "left",
                                       "device_end", "topup_end", "balance_end", "calls", "flag"])
     order = out["flag"].map(lambda f: 0 if "🔴" in f else 2 if "⏳" in f else 1 if f else 3)
@@ -449,11 +484,16 @@ def lists_worked(day, schedule, calls, asg, pid_list, amap=None):
     they submitted a call on it that day (once, even if both). One row per
     enumerator x list: enumerator, planned_list, list, pids, called,
     assigned_only (assigned, no call by them yet that day), on_plan (True /
-    False; None when the person is not on the schedule)."""
-    cols = ["enumerator", "planned_list", "list", "pids", "called", "assigned_only", "on_plan"]
+    False; None when the person is not on the schedule), backup_list. A list
+    they are the back-up for is on plan too."""
+    cols = ["enumerator", "planned_list", "list", "pids", "called", "assigned_only", "on_plan",
+            "backup_list"]
     sch = schedule[schedule["date"] == day].drop_duplicates("enumerator") \
         if schedule is not None and len(schedule) else pd.DataFrame(columns=["enumerator", "list"])
     plan = dict(zip(sch["enumerator"], sch["list"].astype(str)))
+    back = dict(zip(sch["enumerator"], sch["backup"].astype(str))) if "backup" in sch.columns else {}
+    # only a back-up that day: the back-up list is their planned list
+    plan = {n: p or ", ".join(backup_lists(back.get(n, ""))[:1]) for n, p in plan.items()}
     parts = []
     if calls is not None and len(calls):
         parts.append(pd.DataFrame({"enumerator": calls["enumerator"].values,
@@ -481,16 +521,18 @@ def lists_worked(day, schedule, calls, asg, pid_list, amap=None):
         pids=("pid", "size"), called=("how", lambda s: int((s == "called").sum()))).reset_index()
     g["assigned_only"] = g["pids"] - g["called"]
     g["planned_list"] = g["enumerator"].map(plan).fillna("")
-    g["on_plan"] = [None if not p else list_key(l) == list_key(p)
-                    for p, l in zip(g["planned_list"], g["list"])]
+    g["backup_list"] = g["enumerator"].map(back).fillna("")
+    g["on_plan"] = [None if not p else list_key(l) in {list_key(x) for x in [p] + backup_lists(b)}
+                    for p, l, b in zip(g["planned_list"], g["list"], g["backup_list"])]
     return g[cols].sort_values(["enumerator", "list"]).reset_index(drop=True)
 
 
 def on_now(schedule, checkins, now):
     """Who is on shift at `now` (Sierra Leone time, tz-naive): one row per
     person whose shift today covers the current time. enumerator, list,
-    list_key, shift, checked_in (True/False)."""
-    cols = ["enumerator", "list", "list_key", "shift", "checked_in"]
+    list_key, shift, checked_in (True/False), backup (True on the extra row a
+    person gets for each list they are the back-up for)."""
+    cols = ["enumerator", "list", "list_key", "shift", "checked_in", "backup"]
     if schedule is None or schedule.empty or pd.isna(now):
         return pd.DataFrame(columns=cols)
     s = schedule[schedule["date"] == now.date()].copy()
@@ -516,4 +558,11 @@ def on_now(schedule, checkins, now):
                            & checkins["arrived"].astype(str).str.strip().ne(""), "enumerator"]) \
         if checkins is not None and len(checkins) else set()
     on["checked_in"] = on["enumerator"].isin(inn)
-    return on[cols].drop_duplicates("enumerator").reset_index(drop=True)
+    on = on.drop_duplicates("enumerator")
+    backs = [{"enumerator": r.enumerator, "list": b, "list_key": list_key(b), "shift": r.shift,
+              "checked_in": r.checked_in, "backup": True}
+             for r in on.itertuples(index=False) for b in backup_lists(getattr(r, "backup", ""))]
+    on = on.assign(backup=False)
+    on = on[on["list"].astype(str).str.strip() != ""]        # only a back-up: no own list
+    return pd.concat([on[cols], pd.DataFrame(backs, columns=cols)], ignore_index=True) if backs \
+        else on[cols].reset_index(drop=True)

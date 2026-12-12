@@ -83,6 +83,7 @@ HELP = {
     "assigned_only": "Assigned to them that day, not called by them yet.",
     "on_plan": "✅ the planned list · 🟠 another list · 🔵 the person is not on the schedule.",
     "planned_list": "The list the schedule gives this person for the day.",
+    "backup_list": "The list this person is the back-up for (1 in the schedule's Back Up column).",
     "shift": "Planned shift (from the schedule; from the check-in form if not planned).",
     "checked_in": "Filled the start-of-day form that day.",
     "arrived": "Arrival time on the start-of-day form.",

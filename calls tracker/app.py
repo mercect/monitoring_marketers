@@ -1355,8 +1355,8 @@ with tab_action:
                 return
             groups = []
             for lk, g in on.groupby("list_key", sort=False):
-                names = " · ".join(("✅ " if c else "⏳ ") + n
-                                   for n, c in zip(g["enumerator"], g["checked_in"]))
+                names = " · ".join(("✅ " if c else "⏳ ") + n + (" (🔄 back-up)" if b else "")
+                                   for n, c, b in zip(g["enumerator"], g["checked_in"], g["backup"]))
                 groups.append(f'<span style="background:{_tint_now.get(lk, "rgba(128,128,128,.15)")};'
                               f'padding:3px 10px;border-radius:6px;margin:0 6px 6px 0;display:inline-block;'
                               f'font-size:0.85rem"><b>{g["list"].iloc[0]}</b>: {names}</span>')
@@ -1423,14 +1423,19 @@ with tab_action:
     if _list_now:
         _sch_raw = attendance.load_attendance()[1]
         _sch_all = attendance.clean_schedule(_sch_raw, name_map)
-        _sch_today = _sch_all[(_sch_all["date"] == pd.Timestamp.now(tz="UTC").date())
-                              & (_sch_all["list_key"] == attendance.list_key(_list_now))]
-        _on_list = list(dict.fromkeys(_sch_today["enumerator"]))
+        _sch_today = _sch_all[_sch_all["date"] == pd.Timestamp.now(tz="UTC").date()]
+        _lk_now = attendance.list_key(_list_now)
+        # the list's own people first, then its back-ups
+        _backs = [n for n, b in zip(_sch_today["enumerator"], _sch_today["backup"])
+                  if _lk_now in {attendance.list_key(x) for x in attendance.backup_lists(b)}]
+        _on_list = list(dict.fromkeys(
+            list(_sch_today.loc[_sch_today["list_key"] == _lk_now, "enumerator"]) + _backs))
         if _on_list:
             _assign_names = _on_list
             st.caption(f"Assign to: the {len(_on_list)} "
                        f"enumerator{'s' if len(_on_list) != 1 else ''} scheduled on "
-                       f"**{_list_now}** today ({', '.join(_on_list)}).")
+                       f"**{_list_now}** today ("
+                       + ", ".join(n + (" 🔄 back-up" if n in _backs else "") for n in _on_list) + ").")
         else:
             st.caption(f"Nobody is scheduled on {_list_now} today, so every enumerator is listed.")
 
@@ -1530,7 +1535,7 @@ with tab_attend:
     else:
         # One tile per planned shift: checked in / expected. Green = everyone,
         # orange = some, red = nobody, grey = the shift has not started yet.
-        _plan = _rows[_rows["planned_list"] != ""]
+        _plan = _rows[(_rows["planned_list"] != "") | (_rows["backup_list"] != "")]
         _now = pd.Timestamp.now(tz="UTC").tz_localize(None)
 
         def _start_min(shift):
@@ -1555,7 +1560,9 @@ with tab_attend:
         # One colour per call list, the same in both tables, so who is on
         # which list reads at a glance. Translucent: works in either theme.
         _LIST_TINTS = LIST_TINTS
-        _day_lists = sorted({v for v in _rows["planned_list"].astype(str) if v.strip()}, key=_list_key)
+        _day_lists = sorted({v for v in _rows["planned_list"].astype(str) if v.strip()}
+                            | {b for v in _rows["backup_list"] for b in attendance.backup_lists(v)},
+                            key=_list_key)
         _tint = {v: _LIST_TINTS[i % len(_LIST_TINTS)] for i, v in enumerate(_day_lists)}
 
         def _by_list(df, col):
@@ -1563,7 +1570,7 @@ with tab_attend:
                 lambda r: [f"background-color: {_tint.get(str(r[col]), '')}"] * len(r), axis=1
             ).format(na_rep="", precision=0)
         _plan_rows = _rows[_rows["planned_list"].astype(str).str.strip() != ""]
-        if _plan_rows.empty:
+        if not _day_lists:
             st.caption("Nobody is planned on this day.")
         else:
             _win = list_windows(summary).set_index("assigned_list")
@@ -1595,6 +1602,19 @@ with tab_attend:
                                      for e, c in zip(_p["enumerator"], _p["checked_in"]))
                     _people += (f'<div style="margin-top:6px"><div style="font-size:.75rem;opacity:.65">'
                                 f'{html.escape(str(_sft))}</div>{_names}</div>')
+                # Back-ups: on another list today, they step in here if needed.
+                # Not part of the checked-in count of this list.
+                _bk = _rows[[_lst in attendance.backup_lists(v) for v in _rows["backup_list"]]]
+                if len(_bk):
+                    _names = "".join(
+                        f'<div>{"✅" if c == "✅" else "⏳"} {html.escape(str(e))} '
+                        f'<span style="font-size:.75rem;opacity:.65">{html.escape(str(sh))}'
+                        f'{" · on " + html.escape(str(p)) if p else ""}</span></div>'
+                        for e, c, sh, p in zip(_bk["enumerator"], _bk["checked_in"],
+                                               _bk["shift"], _bk["planned_list"]))
+                    _people += ('<div style="margin-top:8px;padding-top:6px;border-top:1px dashed '
+                                'rgba(128,128,128,.5)"><div style="font-size:.75rem;font-weight:700">'
+                                f'🔄 Back-up</div>{_names}</div>')
                 _cards.append(
                     f'<div style="flex:1 1 230px;max-width:340px;border-radius:10px;padding:10px 12px;'
                     f'background:{_tint.get(_lst, "")};border-left:6px solid {_bc}">'
@@ -1607,9 +1627,12 @@ with tab_attend:
             st.markdown('<div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px">'
                         + "".join(_cards) + "</div>", unsafe_allow_html=True)
             st.caption("🟢 active · 🔴 last day: close the list today · ⚫ ended (still planned!) · "
-                       "⚪ not started yet. ✅ checked in · ⏳ not checked in yet.")
+                       "⚪ not started yet. ✅ checked in · ⏳ not checked in yet. "
+                       "🔄 back-up: works another list, steps in here if needed "
+                       "(not in the checked-in count).")
         st.markdown("#### 👥 Everyone today")
-        ch.dataframe(_by_list(_rows, "planned_list"), hide_index=True, width="stretch",
+        _show = _rows if _rows["backup_list"].ne("").any() else _rows.drop(columns="backup_list")
+        ch.dataframe(_by_list(_show, "planned_list"), hide_index=True, width="stretch",
                      column_config={"late_min": st.column_config.NumberColumn(format="%d"),
                                     "flag": st.column_config.Column(
                                         help="🔴 no check-in · ⏳ shift not started yet · "
@@ -1679,7 +1702,8 @@ with tab_lists:
                                           f"{r.assigned_only}📋")
                  for r in _LW.itertuples()}
         _people = _LW.groupby("enumerator").agg(
-            planned_list=("planned_list", "first"), pids=("pids", "sum")).reset_index()
+            planned_list=("planned_list", "first"), backup_list=("backup_list", "first"),
+            pids=("pids", "sum")).reset_index()
         _offn = _LW[_LW["on_plan"] == False].groupby("enumerator")["pids"].sum()  # noqa: E712
         _people["off_plan"] = _people["enumerator"].map(_offn).fillna(0).astype(int)
         _people["off_plan_%"] = [
@@ -1695,7 +1719,9 @@ with tab_lists:
         _people["off_plan"] = [str(o) if p else "" for p, o in
                                zip(_people["planned_list"], _people["off_plan"])]
         _people["planned_list"] = _people["planned_list"].replace("", "— not scheduled")
-        _people = _people[["enumerator", "planned_list", "pids", "off_plan", "off_plan_%"] + _lists]
+        _people = _people[["enumerator", "planned_list"]
+                          + (["backup_list"] if _people["backup_list"].ne("").any() else [])
+                          + ["pids", "off_plan", "off_plan_%"] + _lists]
 
         # green = the planned list, orange = another list, blue = not scheduled
         def _dev_style(row):
@@ -1704,7 +1730,9 @@ with tab_lists:
                 if c in _lists and row[c]:
                     if row["planned_list"].startswith("—"):
                         out.append("background-color: rgba(28,126,214,.15)")
-                    elif attendance.list_key(c) == attendance.list_key(row["planned_list"]):
+                    elif attendance.list_key(c) in {
+                            attendance.list_key(x) for x in
+                            [row["planned_list"]] + attendance.backup_lists(row.get("backup_list", ""))}:
                         out.append("background-color: rgba(46,160,67,.22)")
                     else:
                         out.append("background-color: rgba(240,140,0,.28)")
@@ -1714,7 +1742,7 @@ with tab_lists:
         st.markdown(" ".join(
             f'<span style="background:{c};padding:2px 10px;border-radius:6px;margin-right:6px;'
             f'font-size:0.85rem">{t}</span>' for t, c in [
-                ("planned list", "rgba(46,160,67,.22)"), ("another list", "rgba(240,140,0,.28)"),
+                ("planned or back-up list", "rgba(46,160,67,.22)"), ("another list", "rgba(240,140,0,.28)"),
                 ("not on the schedule", "rgba(28,126,214,.15)")]), unsafe_allow_html=True)
         ch.dataframe(_people.style.apply(_dev_style, axis=1), hide_index=True, width="stretch",
                      column_config={c: st.column_config.Column(

@@ -296,6 +296,38 @@ def check_new_round_tabs(fails):
        recognise_tab(old, roster, "data_entry") != "data_entry")
 
 
+def check_backups(fails):
+    import datetime as dt
+    import attendance as at
+    ok = lambda name, cond: None if cond else fails.append(f"[back-ups] {name}")
+    raw = pd.DataFrame({"date": ["2026-12-12"] * 4, "enumerator": ["Ann", "Ann", "Bo", "Cy"],
+                        "team": "A1", "shift_start": "7:00", "shift_end": "14:00",
+                        "list": ["08Dec-D4", "07Dec-D5", "08Dec-D4", "08Dec-D4"],
+                        "Back Up": ["1", "", "", "1"]})      # the back-up row may come first
+    day = dt.date(2026, 12, 12)
+    sch = at.clean_schedule(raw, {})
+    s = sch.set_index("enumerator")
+    ok("one row per person, own list kept", len(sch) == 3 and s.at["Ann", "list"] == "07Dec-D5"
+       and s.at["Ann", "backup"] == "08Dec-D4" and s.at["Bo", "backup"] == "")
+    ok("only a back-up: no own list", s.at["Cy", "list"] == "" and s.at["Cy", "backup"] == "08Dec-D4")
+    ok("no Back Up column: as before",
+       at.clean_schedule(raw.iloc[1:3].drop(columns="Back Up"), {})["backup"].eq("").all())
+    chk = at.clean_checkins(pd.DataFrame(), {})
+    calls = pd.DataFrame({"enumerator": ["Ann", "Ann", "Bo"], "pid": ["p1", "p2", "p2"],
+                          "time": "", "callcode": "", "list": "", "list_key": ""})
+    t = at.day_table(day, sch, chk, calls).set_index("enumerator")
+    ok("day table shows the back-up list", t.at["Ann", "backup_list"] == "08Dec-D4")
+    w = at.lists_worked(day, sch, calls, None, {"p1": "8Dec-D4", "p2": "7Dec-D5"})
+    w = w.set_index(["enumerator", "list"])["on_plan"]
+    ok("a back-up list is on plan", bool(w[("Ann", "8Dec-D4")]) and bool(w[("Ann", "7Dec-D5")])
+       and not w[("Bo", "7Dec-D5")])
+    n = at.on_now(sch, chk, pd.Timestamp("2026-12-12 09:00"))
+    ok("on now: own list, plus a back-up row",
+       sorted(zip(n["enumerator"], n["list"], n["backup"])) ==
+       [("Ann", "07Dec-D5", False), ("Ann", "08Dec-D4", True), ("Bo", "08Dec-D4", False),
+        ("Cy", "08Dec-D4", True)])
+
+
 def check_list_windows(fails):
     import datetime as dt
     from calllist import list_windows, list_status
@@ -796,6 +828,7 @@ def main():
     check_new_round_tabs(fails)
     check_list_dates(fails)
     check_list_windows(fails)
+    check_backups(fails)
     check_fix_seen(fails)
     check_attendance(fails)
     check_lists_due(fails)
