@@ -72,7 +72,11 @@ CC_EXHAUSTED = {"0_WN", "0_IN"}                        # all numbers tried -> cl
 # them asks rs_tab_id ("the ID in which this case is stored as a partial save"),
 # so a 4_* IS a held partial, whichever suffix it carries. Hence:
 #
-#       the LATEST submission's callcode starts with 4_  ->  still partial-saved
+#       the LATEST submission's callcode starts with 4_, and the held Long
+#       Survey form has not been submitted  ->  still partial-saved
+#
+# The second half matters because calls made AFTER the form was sent are still
+# logged 4_* (seen in December 2026). See partial_sent_time().
 #
 # Anything logged since - a completion (1), a 2_*/3_* call outcome, a supervisor
 # closure - means it was resumed or closed, so it is NOT a partial save any more.
@@ -152,9 +156,36 @@ def callback_when_for(callback_due, now) -> str:
     return "later"
 
 
-def is_active_partialsave(callcode) -> bool:
-    """True when this callcode means a partial save is STILL held on a device."""
-    return str(callcode).strip().startswith("4_")
+def is_active_partialsave(callcode, rows=None) -> bool:
+    """True when a partial save is STILL held on a device: the latest callcode
+    is a 4_* and, with the pid's `rows`, its held form has not been submitted."""
+    if not str(callcode).strip().startswith("4_"):
+        return False
+    return rows is None or pd.isna(partial_sent_time(rows))
+
+
+def partial_sent_time(g):
+    """SubmissionDate of the Long Survey form that was on hold, NaT while it is
+    still on the tablet. `g` = every row of one pid.
+
+    The held form is the one that was open (starttime to endtime) when the hold
+    was logged, so a short no-answer form sent in between does not count. Only
+    the LAST hold (rs_type 1) is looked at: a form held again is not sent yet.
+    With no hold log, any 4_* row does."""
+    kind = _s(g, "survey_type").astype(str).str.strip()
+    main = g[kind.eq("Long Survey")]
+    logs = g[kind.eq("Communications form")
+             & _s(g, "callcode").astype(str).str.strip().str.startswith("4_")]
+    if main.empty or logs.empty:
+        return pd.NaT
+    t = _to_dt(_s(logs, "endtime"))
+    holds = t[pd.to_numeric(_s(logs, "rs_type"), errors="coerce").eq(1)].dropna()
+    t = [holds.max()] if len(holds) else list(t.dropna())
+    start, end = _to_dt(_s(main, "starttime")), _to_dt(_s(main, "endtime"))
+    was_open = pd.Series(False, index=main.index)
+    for x in t:
+        was_open |= (start <= x) & (x <= end)
+    return _to_dt(_s(main, "SubmissionDate"))[was_open].max()
 
 
 # rs_section value -> the readable label the enumerator picked (XLSForm choice
@@ -519,10 +550,10 @@ def rollup(submissions: pd.DataFrame, now=None) -> pd.DataFrame:
                                 or _truthy(pd.Series([latest.get("cc_incorrectnums", 0)])).iloc[0])
         new_number = str(latest.get("new_number", "") or latest.get("othercontact_phone", "")).strip()
         has_new_number = int(new_number not in ("", "nan"))
-        # Is a partial save STILL held on a device? Latest callcode only - see
-        # is_active_partialsave(). This used to be an ever-flag over the whole
+        # Is a partial save STILL held on a device? Latest callcode, and its
+        # form not submitted - see is_active_partialsave(). This used to be an ever-flag over the whole
         # history, so it never expired.
-        active_partialsave = is_active_partialsave(callcode)
+        active_partialsave = is_active_partialsave(callcode, g)
         weak_lead = int(callcode == "2_OC" and not has_new_number)
 
         # --- action_bucket (priority order) - open cases only -----------------
@@ -928,7 +959,7 @@ def summarize(sample: pd.DataFrame, attempts: pd.DataFrame, now=None) -> pd.Data
             # partial, read both off that latest submission. Scanning the whole
             # history instead (as this used to) returns a tab_id from some older
             # submission - a device that is not the one holding it now.
-            active_ps = is_active_partialsave(latest.get("_cc", ""))
+            active_ps = is_active_partialsave(latest.get("_cc", ""), g)
             _hist_tab = (_last_nonempty(g.get("tab_id", pd.Series([], dtype=str)))
                          or _last_nonempty(g.get("rs_tab_id", pd.Series([], dtype=str))))
             _hist_section = _last_nonempty(g.get("last_section", pd.Series([], dtype=str)))

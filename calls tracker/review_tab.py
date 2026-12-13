@@ -13,6 +13,7 @@ import streamlit as st
 
 import review as rv
 import column_help as ch
+from rollup import partial_sent_time
 
 FLASH = "_review_flash"
 HISTORY_COLS = ["endtime", "enum_name", "survey_type", "callcode", "last_section",
@@ -78,6 +79,8 @@ def _case_facts(summary, subs, pid):
         # from the Communications form, which never counts as section reached.
         where = str(s.get("tab_id", "")).strip()
         partial = "**yes, held now**" + (f" on {where}" if where else "")
+    elif pd.notna(sent := partial_sent_time(calls)):
+        partial = f"form already sent ({sent:%d %b %H:%M})"
     elif _num(s.get("was_partialsaved", 0)) == 1:
         partial = "earlier, not held now"
     else:

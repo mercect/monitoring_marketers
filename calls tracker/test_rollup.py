@@ -823,6 +823,44 @@ def _live_only(fails):
     print("ALL CHECKS PASSED")
     return 0
 
+def check_partial_sent(fails):
+    """A held partial stops being held once its Long Survey form is submitted,
+    even if later calls are still logged 4_* (seen in December 2026)."""
+    from rollup import rollup
+    L, C = "Long Survey", "Communications form"
+
+    def row(pid, kind, cc, st, en, rs="", sub=None):
+        iso = lambda x: f"2026-12-{x[:2]}T{x[3:]}:00.000Z"
+        return dict(pid=pid, survey_type=kind, callcode=cc, rs_type=rs, enum_name="E",
+                    KEY=f"{pid}{st}{kind}", starttime=iso(st), endtime=iso(en),
+                    SubmissionDate=iso(sub or en))
+    hold = lambda p: row(p, C, "4_SC", "08 20:08", "08 20:15", "1")
+    d = pd.DataFrame([
+        # held, called, sent, called again twice
+        hold("SENT"), row("SENT", C, "4_NA", "09 18:30", "09 18:40", "3"),
+        row("SENT", L, "3_D", "08 18:37", "10 11:58"),
+        row("SENT", C, "4_D", "10 18:56", "10 19:10", "3"),
+        row("SENT", C, "4_NA", "10 20:48", "10 20:57", "3"),
+        # never sent
+        hold("HELD"), row("HELD", C, "4_NA", "09 18:30", "09 18:40", "3"),
+        # only a short no-answer form came in: the partial is still out there
+        hold("SHORT"), row("SHORT", L, "2_NA", "09 10:00", "09 10:05"),
+        row("SHORT", C, "4_NA", "09 18:30", "09 18:40", "3"),
+        # sent late from the tablet, after a second form was put on hold
+        hold("AGAIN"), row("AGAIN", L, "3_D", "08 18:37", "08 21:00", sub="10 12:00"),
+        row("AGAIN", C, "4_D", "09 18:30", "09 18:40", "1"),
+        # no hold log, the form was open during the 4_* call
+        row("NOLOG", C, "4_NA", "09 18:30", "09 18:40", "3"),
+        row("NOLOG", L, "3_D", "08 18:37", "10 11:58"),
+        row("NOLOG", C, "4_NA", "10 20:48", "10 20:57", "3"),
+    ])
+    want = {"SENT": 0, "HELD": 1, "SHORT": 1, "AGAIN": 1, "NOLOG": 0}
+    for name, t in (("summary", summarize(frame_from_attempts(d), d)), ("cases", rollup(d))):
+        got = t.set_index("pid")["active_partialsave"].astype(int).to_dict()
+        if got != want:
+            fails.append(f"[partial sent] {name}: got {got}, want {want}")
+
+
 def main():
     fails = []
 
@@ -843,6 +881,7 @@ def main():
     check_active_lists_and_done(fails)
     check_pace(fails)
     check_lists_worked(fails)
+    check_partial_sent(fails)
     print("supervisor review rules + enumerator names + assignments + reopen + attendance: checked")
 
     # --- fixture: invariants + baseline + determinism -------------------------
