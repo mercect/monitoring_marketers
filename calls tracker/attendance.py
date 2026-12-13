@@ -12,9 +12,11 @@
 #             `eod_device_status_lab`, `eod_topup_status`, `eod_balance`.
 #   schedule  the plan: date | enumerator | team | shift_start | shift_end | list
 #             (one row per person per working day; list as in assigned_list,
-#             e.g. "12Nov-D4"). Optional `Back Up` column: a second row for
-#             the person with 1 there makes them the back-up for that row's
-#             list, on top of their own list.
+#             e.g. "12Nov-D4"). Optional `Back Up` column, on the person's
+#             own row: the list or lists they are the back-up for, on top of
+#             their own ("08Dec-D4", "Backup for 7 Dec D5, 8 Dec D4"). A
+#             second row for the person with 1 there also works: back-up for
+#             that row's list.
 #
 # For one day, every enumerator who was planned, checked in or made a call gets
 # a row: planned list and shift, check-in and arrival time, calls made, how
@@ -114,10 +116,22 @@ def backup_lists(v):
     return [x.strip() for x in str(v or "").split(",") if x.strip()]
 
 
+_LIST_IN_TEXT = re.compile(r"(?<!\d)(\d{1,2})[\s_-]*([A-Za-z]{3})[a-z]*[\s_-]*D\s*(\d)(?!\d)", re.I)
+
+
+def lists_in(text):
+    """Call lists named in free text, written as in assigned_list:
+    "Backup for 7 Dec D5, 8 Dec D4" -> ["07Dec-D5", "08Dec-D4"]."""
+    found = [f"{int(d):02d}{m.title()}-D{n}" for d, m, n in _LIST_IN_TEXT.findall(str(text or ""))]
+    return list(dict.fromkeys(found))
+
+
 def clean_schedule(raw, amap):
     """One row per person per day: their own list, and in `backup` the list or
-    lists they are the back-up for (rows with 1 in the Back Up column). A
-    person who is only a back-up that day has a blank `list`."""
+    lists they are the back-up for. The Back Up column names those lists, or
+    has 1 to make the row's own list a back-up one. A note in any other column
+    counts only if it says "backup". A person who is only a back-up that day
+    has a blank `list`."""
     cols = ["date", "enumerator", "team", "shift", "list", "list_key", "shift_start", "backup"]
     if raw is None or raw.empty:
         return pd.DataFrame(columns=cols)
@@ -135,11 +149,25 @@ def clean_schedule(raw, amap):
     flag = next((c for c in r.columns if re.sub(r"[^a-z]", "", c) == "backup"), None)
     is_b = (r[flag].astype(str).str.strip().str.lower().isin(_YES).values if flag
             else [False] * len(out))
+    known = {"date", "enumerator", "team", "shift_start", "shift_end", "list"}
+    named = [[] for _ in range(len(out))]
+    for i, c in enumerate(r.columns):
+        if c in known:
+            continue
+        for j, v in enumerate(r.iloc[:, i].astype(str)):
+            if c == flag or re.search(r"back[\s-]*up", v, re.I):
+                named[j] += [x for x in lists_in(v) if x not in named[j]]
+    # Naming only the row's own list says the same as a 1.
+    is_b = [bool(b) or [list_key(x) for x in n] == [k]
+            for b, n, k in zip(is_b, named, out["list_key"])]
     out["backup"] = ""
     out["_b"] = is_b
+    out["_named"] = [[] if b else n for b, n in zip(is_b, named)]
     out = out[out["date"].notna() & (out["enumerator"] != "")]
     main = one_row_each(out.loc[~out["_b"], cols].reset_index(drop=True))
-    back = out[out["_b"] & (out["list"] != "")]
+    more = out[out["_named"].map(len) > 0].explode("_named")
+    more = more.assign(list=more["_named"], list_key=more["_named"].map(list_key))
+    back = pd.concat([out[out["_b"] & (out["list"] != "")], more], ignore_index=True)
     if back.empty:
         return main
     own = dict(zip(zip(main["date"], main["enumerator"]), main["list_key"]))

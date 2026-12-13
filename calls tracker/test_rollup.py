@@ -310,6 +310,14 @@ def check_backups(fails):
     ok("one row per person, own list kept", len(sch) == 3 and s.at["Ann", "list"] == "07Dec-D5"
        and s.at["Ann", "backup"] == "08Dec-D4" and s.at["Bo", "backup"] == "")
     ok("only a back-up: no own list", s.at["Cy", "list"] == "" and s.at["Cy", "backup"] == "08Dec-D4")
+    txt = at.clean_schedule(pd.DataFrame({
+        "date": ["2026-12-11"] * 5, "enumerator": ["Ann", "Bo", "Cy", "Di", "Ed"],
+        "list": ["07Dec-D4"] * 5,
+        "Back Up": ["Backup for 7 Dec D5, 8 Dec D4", "Swapped with Umu", "08dec-d4", "7 Dec D4, 08Dec-D4", ""],
+        "": ["Backup for 4 Dec D5 ", "", "", "", "took 04Dec-D5 cases"]}), {}).set_index("enumerator")
+    ok("lists named in the column", txt["backup"].to_dict() ==
+       {"Ann": "07Dec-D5, 08Dec-D4, 04Dec-D5", "Bo": "", "Cy": "08Dec-D4", "Di": "08Dec-D4", "Ed": ""})
+    ok("naming back-up lists keeps the own list", txt["list"].eq("07Dec-D4").all())
     ok("no Back Up column: as before",
        at.clean_schedule(raw.iloc[1:3].drop(columns="Back Up"), {})["backup"].eq("").all())
     chk = at.clean_checkins(pd.DataFrame(), {})
