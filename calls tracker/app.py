@@ -1173,14 +1173,13 @@ with tab_action:
             # Revised: no status (always ACTIVE), no callback_when / callback_due
             # (a hold or drop carries no appointment, so they were always blank),
             # rsd_reason + last_comment merged into comments.
-            # What the enumerator needs first, at the left: which tablet, how
-            # far it got (section and question), the top-ups already paid,
-            # when it was last touched and the comments. The rest after.
-            "Resume":       ["pid", "tab_id", "last_section", "last_question",
-                             "topup_received", "topup_total", "topups",
-                             "last_submission_time", "comments", "callcode",
-                             "active_partialsave", "total_attempts", "shifts_to_try",
-                             "days_open", "last_contact_date", "enumerator"],
+            # Order set by the supervisor (14 Dec 2026), up to comments; the
+            # rest after. No topup_total (topups lists each one).
+            "Resume":       ["pid", "tab_id", "last_submission_time", "enumerator",
+                             "total_attempts", "last_section", "shifts_to_try",
+                             "callcode", "active_partialsave", "comments",
+                             "last_question", "topup_received", "topups",
+                             "days_open", "last_contact_date"],
             # Revised: no status (the callcode says it), no callback_when (callbacks
             # never come here, so always blank), no active_partialsave (held
             # partials go to Resume, so always No), comments merged. No
@@ -1301,7 +1300,7 @@ with tab_action:
             # of the pid, in every queue.
             _cols = ([c for c in ["assigned_list"] if c in rows.columns]
                      + [c for c in COLS[key] if c in rows.columns and c != "assigned_list"])
-            if (key != "Keep calling" and "supervisor_note" in rows.columns
+            if (key not in ("Keep calling", "Resume") and "supervisor_note" in rows.columns
                     and rows["supervisor_note"].ne("").any()):
                 _cols.insert(_cols.index("pid") + 1, "supervisor_note")
             # Which rows to paint red, read BEFORE trimming the columns: the
