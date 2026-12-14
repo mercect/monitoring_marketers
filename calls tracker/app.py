@@ -1160,8 +1160,7 @@ with tab_action:
             # last call: its code, who made it, and the comment.
             # callcode / enumerator are shown as last_callcode / last_enumerator.
             "Keep calling": ["pid", "call_order", "hard_to_reach", "shifts_to_try",
-                             "ever_picked_up", "total_attempts", "times_noanswer",
-                             "times_off", "times_rescheduled", "times_dropped",
+                             "ever_picked_up", "total_attempts",
                              "numbers_wrong", "last_submission_time",
                              "callcode", "enumerator", "last_comment"],
             # last_section is the readable label, not last_section_n. tab_id comes
