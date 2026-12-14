@@ -1129,7 +1129,7 @@ with tab_action:
             ("Callback", "⏰ To be followed up"),
             ("Resume", "▶️ To be resumed (partial saved)"),
             # 🔎 hard to reach (bucket Review) is shown inside To keep calling,
-            # flagged in hard_to_reach: the same pile, called the same way.
+            # counted in its tile: the same pile, called the same way.
             ("Keep calling", "📵 To keep calling"),
         ]
         COLS = {
@@ -1155,11 +1155,11 @@ with tab_action:
             # ATTEMPTS that ended on a wrong-number code: a number can be known
             # bad without another attempt being spent on it, so that one reads 0
             # while a number really is wrong.
-            # The call-list position first, then which shifts are left and
-            # whether they ever picked up, then the effort as TOTALS, then the
-            # last call: its code, who made it, and the comment.
+            # Which shifts are left and whether they ever picked up, then the
+            # total calls, then the last call: its code, who made it, and the
+            # comment. Rows follow call_order, which is not shown.
             # callcode / enumerator are shown as last_callcode / last_enumerator.
-            "Keep calling": ["pid", "call_order", "hard_to_reach", "shifts_to_try",
+            "Keep calling": ["pid", "shifts_to_try",
                              "ever_picked_up", "total_attempts",
                              "numbers_wrong", "last_submission_time",
                              "callcode", "enumerator", "last_comment"],
@@ -1260,7 +1260,7 @@ with tab_action:
                 rows["last_question"] = rows["last_question"].fillna("")
             elif key == "Keep calling":
                 # To keep calling + the hard to reach (bucket Review), one pile;
-                # hard_to_reach says why a pid is flagged.
+                # hard_to_reach only feeds the tile, it is not a column.
                 # A partial save is resumed from ▶️ To be resumed, never re-dialled
                 # from here: held partials (resume_queue) are left out.
                 rows = open_cases[open_cases["action_bucket"].isin(["Keep calling", "Review"])
@@ -1301,7 +1301,8 @@ with tab_action:
             # of the pid, in every queue.
             _cols = ([c for c in ["assigned_list"] if c in rows.columns]
                      + [c for c in COLS[key] if c in rows.columns and c != "assigned_list"])
-            if "supervisor_note" in rows.columns and rows["supervisor_note"].ne("").any():
+            if (key != "Keep calling" and "supervisor_note" in rows.columns
+                    and rows["supervisor_note"].ne("").any()):
                 _cols.insert(_cols.index("pid") + 1, "supervisor_note")
             # Which rows to paint red, read BEFORE trimming the columns: the
             # follow-up queue no longer shows its overdue flag, only the colour.
@@ -1487,9 +1488,9 @@ with tab_action:
         ch.dataframe(style_rows(_w[_wcols], red=_w["minutes_waiting"] > assign.LATE_MINUTES),
                      width="stretch", hide_index=True)
 
-    # 📵 To keep calling, with the hard to reach flagged: the last queue on the page.
+    # 📵 To keep calling, with the hard to reach: the last queue on the page.
     if not cases.empty:
-        _render_queue("Keep calling", "📵 To keep calling (🔎 = hard to reach)")
+        _render_queue("Keep calling", "📵 To keep calling")
 
     with st.expander(f"See raw submissions ({len(subs)} rows, one per call attempt)"):
         ch.dataframe(subs, width="stretch", hide_index=True)

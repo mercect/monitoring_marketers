@@ -216,7 +216,7 @@ footer { color: var(--muted); font-size: 13px; }
           <tr><td><strong>⏰ To follow up</strong></td><td>overdue (call first) · due in the next hour · later</td><td>⏰ To be followed up</td></tr>
           <tr><td><strong>▶️ To resume</strong></td><td>partial saves to resume · with no tablet id (ask the enumerator who last submitted which tablet holds it)</td><td>▶️ To be resumed</td></tr>
           <tr><td><strong>🆕 To assign</strong></td><td>left on each list due today (e.g. <em>left on 12Nov-D4</em> on 16 Nov) · a list from the last 3 days that still has pids left, in red (overdue) · skipped in list order (assign now) · assigned, not called in 30 min</td><td>🆕 To be assigned</td></tr>
-          <tr><td><strong>📵 Keep trying</strong></td><td>to keep calling · hard to reach (for the supervisor)</td><td>📵 To keep calling (🔎 flagged)</td></tr>
+          <tr><td><strong>📵 Keep trying</strong></td><td>to keep calling · hard to reach (for the supervisor)</td><td>📵 To keep calling</td></tr>
         </tbody>
       </table></div>
       <ul>
@@ -287,7 +287,7 @@ footer { color: var(--muted); font-size: 13px; }
 
     <section id="active">
       <h2>✅ Active pids — the work queues</h2>
-      <p>Every open pid sits in one queue. Work through them from the top. Each table starts with <code>assigned_list</code> (the day-4 or day-5 call list), then the pid. If the supervisor has left a note on a pid, it appears as <code>supervisor_note</code> right after the pid: read it before calling.</p>
+      <p>Every open pid sits in one queue. Work through them from the top. Each table starts with <code>assigned_list</code> (the day-4 or day-5 call list), then the pid. If the supervisor has left a note on a pid, it appears as <code>supervisor_note</code> right after the pid: read it before calling. 📵 To keep calling does not show it.</p>
       <p><strong>👥 On now:</strong> under ⏰ <em>To be followed up</em> and 📵 <em>To keep calling</em>, a line shows who is on shift right now for the lists in that queue (✅ checked in, ⏳ not yet), one colour per list as in Attendance, so you know who you can hand a case to. It comes from the check-in Sheet's schedule.</p>
 
       <div class="panel queue" style="--qc: var(--red)">
@@ -346,12 +346,12 @@ footer { color: var(--muted); font-size: 13px; }
         <div class="flags"><div class="flag red"><b>1</b><span>not called within 30 min</span></div></div>
       </div>
       <div class="panel queue" style="--qc: var(--orange)">
-        <h3>📵 To keep calling (🔎 = hard to reach)</h3>
+        <h3>📵 To keep calling</h3>
         <div class="meta">Codes <code>2_IN</code> <code>2_NA</code> <code>2_OF</code> <code>2_WN</code>, plus the hard to reach</div>
-        <p>No answer or phone off, or a wrong number or wrong person with other numbers still to try. The list starts with the fewest attempts; within the same number of attempts, it follows the <strong>call-list order</strong> (<code>assigned_list</code>, then <code>call_order</code>). Take the top row.</p>
-        <p><strong>🔎 Hard to reach</strong> pids are in this same list (there is no separate <em>To be reviewed</em> queue any more). The <code>hard_to_reach</code> column says why: <em>4+/5 shifts</em> (4 or more of the 5 shift windows tried) and/or <em>&gt;8 attempts</em>, with no completion. Callbacks are never flagged. They are sorted with everyone else (fewest attempts first); the supervisor decides in Supervisor review whether to keep trying or close them.</p>
+        <p>No answer or phone off, or a wrong number or wrong person with other numbers still to try. The list starts with the fewest attempts; within the same number of attempts, it follows the <strong>call-list order</strong> (<code>assigned_list</code>, then <code>call_order</code>, which is not shown). Take the top row.</p>
+        <p><strong>🔎 Hard to reach</strong> pids are in this same list (there is no separate <em>To be reviewed</em> queue any more). They have 4 or more of the 5 shift windows tried and/or more than 8 attempts, with no completion. The 🔎 tile counts them. Callbacks are never flagged. They are sorted with everyone else (fewest attempts first); the supervisor decides in Supervisor review whether to keep trying or close them.</p>
         <div class="flags"><div class="flag orange"><b>12</b><span>1 attempt only</span></div><div class="flag orange"><b>5</b><span>🔎 hard to reach</span></div><div class="flag red"><b>2</b><span>more than 8 attempts</span></div><div class="flag orange"><b>3</b><span>4+ shifts tried</span></div></div>
-        <p>After <code>call_order</code> come the shift windows not tried yet (<code>shifts_to_try</code>) and whether the respondent ever picked up (<code>ever_picked_up</code>). Then the total number of calls (<code>total_attempts</code>).</p>
+        <p>After the pid come the shift windows not tried yet (<code>shifts_to_try</code>) and whether the respondent ever picked up (<code>ever_picked_up</code>). Then the total number of calls (<code>total_attempts</code>).</p>
         <p>The last three columns describe the last call: <code>last_callcode</code>, <code>last_enumerator</code> and <code>last_comment</code>.</p>
         <p><code>numbers_wrong</code> is the most numbers any single call found wrong. The form counts per call, not in total, so this never counts the same wrong number twice.</p>
       </div>
@@ -404,7 +404,7 @@ footer { color: var(--muted); font-size: 13px; }
         <tbody>
           <tr><td>🛑 <strong>Closed by enumerator (0_)</strong></td><td>Every <code>0_</code> closure an enumerator logged that has not been validated yet. One closed with a supervisor-only code (<code>0_NA</code> <code>0_OF</code> <code>0_D</code> <code>0_SC</code>) is marked ⚠️.</td></tr>
           <tr><td>▶️ <strong>To be resumed (partial saved)</strong></td><td>Every open pid in that queue of ✅ Active pids.</td></tr>
-          <tr><td>🔎 <strong>To be reviewed</strong></td><td>Every open pid flagged 🔎 hard to reach in 📵 To keep calling.</td></tr>
+          <tr><td>🔎 <strong>To be reviewed</strong></td><td>Every hard to reach pid in 📵 To keep calling.</td></tr>
         </tbody>
       </table></div>
       <p>Once a decision is saved, the pid leaves this list: a confirmed or corrected closure, a closed case, and an open case kept ACTIVE (keep trying) or sent back. It can still be edited under <strong>📄 Everything else</strong>.</p>
