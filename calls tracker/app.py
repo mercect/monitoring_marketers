@@ -353,21 +353,26 @@ def latest_answers(subs, cols):
 ASSIGN_WINDOW = 8
 
 
-def skipped_in_order(roster, window=ASSIGN_WINDOW, handed=()):
+def skipped_in_order(roster, window=ASSIGN_WINDOW, handed=(), off_list=()):
     """pid -> the front of its call list, for never-called pids left behind.
 
     A call list is one recruitment day's day-4 or day-5 list. Its FRONT is the
     highest `call_order` already tried (any submission at all). A never-called
     pid whose call_order is more than `window` places behind that front should
     already have been handed out: with 8 enumerators trying #20-28, #8 is
-    skipped. Pids without a call_order are never flagged."""
+    skipped. Pids without a call_order are never flagged.
+
+    off_list: pids called without being assigned (someone took a case off the
+    list). They do not move the front: the list carries on in the order it
+    was following, and the pids between are not flagged."""
     if roster.empty:
         return pd.Series(dtype=float)
     d = with_list_order(roster)
     # tried = called at all, or assigned in the dashboard (assign.py)
     tried = (d["case_state"].astype(str) != "Not assigned") | d["pid"].isin(set(handed))
     lst = d["date_recruited"].astype(str) + "|" + d["_day"].astype(str)
-    front = d.loc[tried & d["_ord"].notna()].groupby(lst[tried & d["_ord"].notna()])["_ord"].max()
+    sets = tried & d["_ord"].notna() & ~d["pid"].isin(set(off_list))
+    front = d.loc[sets].groupby(lst[sets])["_ord"].max()
     d["_front"] = lst.map(front)
     behind = (~tried) & d["_ord"].notna() & d["_front"].notna() & (d["_ord"] < d["_front"] - window)
     return pd.Series(d.loc[behind, "_front"].values, index=d.loc[behind, "pid"].values)
@@ -606,6 +611,8 @@ _enum_names = (list(enum_roster["name"]) if len(enum_roster) else
                sorted({n for n in subs.get("enum_name", pd.Series(dtype=str)).astype(str).str.strip()
                        if n} - {review.editor_name()}))
 _asg_checks = assign.checks(summary, subs, _asg)
+# Called without being assigned: they do not move a list's front (skipped_in_order).
+_off_list = set(_asg_checks["unassigned"]["pid"]) if len(_asg_checks["unassigned"]) else set()
 cases_roster = cases
 
 
@@ -767,7 +774,7 @@ with tab_summary:
             else pd.Series("", index=_held.index)).fillna("").astype(str).str.strip()
     _no_tab = _held[_tab.eq("")]
     # never-called pids the call list has moved past (see skipped_in_order)
-    _skipped = skipped_in_order(summary, handed=_handed)
+    _skipped = skipped_in_order(summary, handed=_handed, off_list=_off_list)
     n_skipped = int(summary_view["pid"].isin(_skipped.index).sum())
 
     # same pids as 📨 Assigned, not called yet in ✅ Active pids (sidebar lists)
@@ -1444,7 +1451,7 @@ with tab_action:
 
     # Headline: what was skipped in call-list order. Measured over the WHOLE
     # roster, so a sidebar filter cannot hide what was already tried.
-    _front = skipped_in_order(summary, handed=_handed)
+    _front = skipped_in_order(summary, handed=_handed, off_list=_off_list)
     _n_skip = int(new_cases["pid"].isin(_front.index).sum())
     # ↩ Put back: assignments undone in Supervisor review. They go first, with
     # the reason in `note`; after them the list goes on in call_order.
