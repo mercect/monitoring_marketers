@@ -233,9 +233,10 @@ footer { color: var(--muted); font-size: 13px; }
           <tr><td>Called before the supervisor ticked ✔ done</td><td>A case the Data Team sent back that an enumerator called before the supervisor ticked ✔ done in <em>To be revised</em>, so the call went ahead without the note being confirmed. A call after the tick is normal work and is not flagged. The table shows when it was sent back, the note, the first call and who made it.</td></tr>
           <tr><td>Called again after completing</td><td>The interview was already done. Find out how the pid got back onto someone's list. The table below the flags lists them.</td></tr>
           <tr><td>Called after a supervisor closed them</td><td>A closure usually means "do not call again". Same check.</td></tr>
-          <tr><td>Called without being assigned</td><td>A first call on a pid nobody assigned in the dashboard (counted from the first assignment onwards). Someone took a case off the list.</td></tr>
+          <tr><td>Called without being assigned</td><td>A first call on a pid nobody assigned in the dashboard (counted from the first assignment onwards). Someone took a case off the list. If they called it instead of the one assigned to them, undo that one (🛂 Supervisor review → ↩ Undo an assignment) so it goes back on top of 🆕 To be assigned, then tick this one ✔ seen with a note.</td></tr>
         </tbody>
       </table></div>
+      <p><strong>✔ seen:</strong> with editing unlocked, tick the rows, add a note if useful (it is kept in the decisions log) and click <strong>Mark ticked as seen</strong>. They leave the list.</p>
       <p>Closures waiting for validation are counted in 🛂 Supervisor review.</p>
 
       <h3>📈 Progress</h3>
@@ -432,7 +433,7 @@ footer { color: var(--muted); font-size: 13px; }
       </table></div>
 
       <h3>↩ Undo an assignment</h3>
-      <p>Lists the pids assigned in the dashboard that nobody has called yet. Tick the ones to take back, add a reason if useful and click <strong>Undo</strong> (editor password needed). They go back to 🆕 To be assigned; the undo is kept in the decisions log under your name.</p>
+      <p>Lists the pids assigned in the dashboard that nobody has called yet. Tick the ones to take back, add a reason if useful and click <strong>Undo</strong> (editor password needed). They go back to the <strong>top</strong> of 🆕 To be assigned, with the reason in <code>note</code>, so the next person takes them; after them the list goes on in <code>call_order</code>. The undo is kept in the decisions log under your name.</p>
 
       <h3>Reopen a final closure</h3>
       <p>For closures that are already final: validated by the Data Team, or closed by the Data Team. Closures not validated yet are not listed here; send those back from <em>To validate</em> with status ACTIVE. Completed interviews cannot be reopened. Choose the pid, write the reason (shown to the enumerators) and click <strong>Reopen</strong>. The case goes back to the state of its last open call and appears first in Active pids, under <em>To be revised — Data Team checked</em>. If it is closed again later, that closure needs validating again.</p>

@@ -872,7 +872,10 @@ with tab_summary:
                     "✔ seen", width="small",
                     help="Tick once you have seen it and nothing more can be done. It "
                          "leaves this list; a new call on the pid flags it again.")})
-            go = st.form_submit_button(f"✔ Mark ticked as seen (as {review.editor_name()})")
+            _n1, _n2 = st.columns([3, 1])
+            note = _n1.text_input("Note (optional)", key=f"ack_note_{check}_{r}",
+                                  placeholder="e.g. assigned TS29060A3 but called this one")
+            go = _n2.form_submit_button(f"✔ Mark ticked as seen (as {review.editor_name()})")
         if go:
             picked = rows.loc[ed.index[ed["seen"].astype(bool)]]
             by = review.editor_name()
@@ -882,7 +885,8 @@ with tab_summary:
                 try:
                     review.append_decisions([
                         {"sup_time": review.now_text(), "sup_by": by.strip(), "pid": p,
-                         "sup_type": "ack", "sup_action": "seen", "sup_comment": title,
+                         "sup_type": "ack", "sup_action": "seen",
+                         "sup_comment": title + (f" — {note.strip()}" if note.strip() else ""),
                          "sup_ref_key": k}
                         for p, k in zip(picked["pid"], picked["_ack"])])
                 except Exception as e:
@@ -1442,7 +1446,19 @@ with tab_action:
     # roster, so a sidebar filter cannot hide what was already tried.
     _front = skipped_in_order(summary, handed=_handed)
     _n_skip = int(new_cases["pid"].isin(_front.index).sum())
-    flag_tiles([(_n_skip, "skipped: should already have been tried", RED)])
+    # ↩ Put back: assignments undone in Supervisor review. They go first, with
+    # the reason in `note`; after them the list goes on in call_order.
+    _pb = assign.put_back(decisions)
+    _pb = _pb[_pb["pid"].isin(set(summary.loc[summary["case_state"] == "Not assigned", "pid"]))]
+    _pb_note = dict(zip(_pb["pid"], _pb["note"]))
+    _pb_other = sorted({str(v) for v in summary.loc[summary["pid"].isin(_pb["pid"])
+                                                    & ~summary["pid"].isin(new_cases["pid"]),
+                                                    "assigned_list"] if str(v).strip()}
+                       ) if "assigned_list" in summary.columns else []
+    flag_tiles([(_n_skip, "skipped: should already have been tried", RED)]
+               + ([(len(_pb), "↩ put back: assign first", RED,
+                    "on top of the list" + (f" · also in {', '.join(_pb_other)}" if _pb_other else ""))]
+                  if len(_pb) else []))
 
     if new_cases.empty:
         st.caption("Nothing to assign.")
@@ -1450,16 +1466,20 @@ with tab_action:
         # CALL-LIST ORDER: first attempts go strictly by `call_order`, so the top
         # row is always the next pid to hand out (blank orderings last).
         new_cases["days_waiting"] = days_waiting(new_cases, data_now(summary))
+        new_cases["note"] = new_cases["pid"].map(_pb_note).fillna("")
+        new_cases["_back"] = new_cases["note"].eq("")
         new_cases = (with_list_order(new_cases)
-                     .sort_values(["_ord", "_day", "_rec"], na_position="last")
-                     .drop(columns=["_rec", "_day", "_ord"]))
+                     .sort_values(["_back", "_ord", "_day", "_rec"], na_position="last")
+                     .drop(columns=["_rec", "_day", "_ord", "_back"]))
         new_cases["skipped"] = [f"⚠ list is at #{int(_front[p])}" if p in _front.index else ""
                                 for p in new_cases["pid"]]
         _red_skip = new_cases["skipped"].ne("")
-        newcols = [c for c in ["assigned_list", "pid", "call_order", "skipped", "days_waiting",
+        newcols = [c for c in ["assigned_list", "pid", "note", "call_order", "skipped", "days_waiting",
                                "phone_sample_status", "own_phone", "phones_provided",
                                "rec_signup"]
                    if c in new_cases.columns]
+        if not new_cases["note"].ne("").any():
+            newcols.remove("note")
         _show = yesno(new_cases[newcols])
         _show["days_waiting"] = new_cases["days_waiting"].astype("Int64")
         # Tick, choose the enumerator, Assign: recorded in the decisions log.

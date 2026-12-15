@@ -296,6 +296,22 @@ def check_new_round_tabs(fails):
        recognise_tab(old, roster, "data_entry") != "data_entry")
 
 
+def check_put_back(fails):
+    import assign
+    ok = lambda name, cond: None if cond else fails.append(f"[put back] {name}")
+    d = pd.DataFrame({"sup_time": ["2026-12-15 09:00:05", "2026-12-15 11:40:00", "2026-12-15 09:10:00",
+                                   "2026-12-15 09:20:00", "2026-12-15 09:30:00"],
+                      "sup_by": ["John", "Mercè", "John", "Mercè", "John"],
+                      "pid": ["A", "A", "B", "B", "B"], "sup_type": "assignment",
+                      "sup_action": ["assigned", "unassigned", "assigned", "unassigned", "assigned"],
+                      "sup_comment": ["", "called another case", "", "", ""]})
+    pb = assign.put_back(d)
+    ok("undone and not handed out again", list(pb["pid"]) == ["A"])
+    ok("note says when, who and why", pb["note"].iloc[0] == "↩ put back 15 Dec 11:40 by Mercè: called another case")
+    ok("re-assigned after the undo: not put back", "B" not in set(pb["pid"]))
+    ok("no log: nothing", assign.put_back(pd.DataFrame()).empty)
+
+
 def check_backups(fails):
     import datetime as dt
     import attendance as at
@@ -875,6 +891,7 @@ def main():
     check_list_dates(fails)
     check_list_windows(fails)
     check_backups(fails)
+    check_put_back(fails)
     check_fix_seen(fails)
     check_attendance(fails)
     check_lists_due(fails)

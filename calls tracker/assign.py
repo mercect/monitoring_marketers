@@ -65,6 +65,24 @@ def assignments(decisions):
     })[cols]
 
 
+def put_back(decisions):
+    """pids whose assignment was undone and not handed out again: pid, note
+    ("↩ put back 15 Dec 11:40 by Mercè: reason"). They go first in To be
+    assigned, so the next person takes them."""
+    cols = ["pid", "note"]
+    if decisions is None or decisions.empty:
+        return pd.DataFrame(columns=cols)
+    a = decisions[decisions["sup_type"] == "assignment"].copy()
+    if a.empty:
+        return pd.DataFrame(columns=cols)
+    a["_t"] = pd.to_datetime(a["sup_time"], errors="coerce")
+    last = a.sort_values("_t", kind="stable").groupby("pid").tail(1)
+    last = last[last["sup_action"] == "unassigned"]
+    note = [f"↩ put back {_fmt(t)} by {str(b).strip()}" + (f": {str(c).strip()}" if str(c).strip() else "")
+            for t, b, c in zip(last["_t"], last["sup_by"], last["sup_comment"])]
+    return pd.DataFrame({"pid": last["pid"].values, "note": note})[cols]
+
+
 def first_calls(subs):
     """pid -> its first real call: first_call_at, first_caller. Supervisor rows
     are paperwork, not calls."""
