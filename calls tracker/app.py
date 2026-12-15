@@ -194,6 +194,27 @@ def progress_row(title, where, rows, tile_w=140):
                 + '<div style="display:flex;flex-direction:column;gap:8px">' + "".join(body) + '</div></div>',
                 unsafe_allow_html=True)
 
+def call_first_flags(rows, att):
+    """To keep calling: which pids to call first. The ones behind the rest:
+    fewer attempts than the queue's middle (median), or, when at least half
+    share the lowest count, everyone on that lowest count. Names the pids
+    when there are a few. Nothing to prioritise when all have the same count."""
+    att = att.astype(int)
+    if att.empty or att.nunique() == 1:
+        n = int(att.iloc[0]) if len(att) else 0
+        return [(len(att), f"all on {n} attempt{'s' if n != 1 else ''}: take the top row", BLUE)]
+    first = att < att.median()
+    if not first.any():
+        first = att == att.min()
+    lo, hi = int(att[first].min()), int(att[first].max())
+    span = f"{lo}" if lo == hi else f"{lo}–{hi}"
+    pids = rows.loc[first[first].index, "pid"].astype(str).tolist() if "pid" in rows.columns else []
+    hint = ", ".join(pids) if len(pids) <= 6 else "at the top of the table"
+    rest = att[~first]
+    return [(int(first.sum()), f"call first: {span} attempt{'s' if hi != 1 else ''}", ORANGE, hint),
+            (len(rest), f"the rest: {int(rest.min())}+ attempts", BLUE)]
+
+
 def queue_flags(key, rows, red=None):
     """The flag tiles above each work queue: the one or two counts that say
     what needs attention first. `rows` is the queue before columns are trimmed."""
@@ -205,13 +226,7 @@ def queue_flags(key, rows, red=None):
         return [(int(red.sum()) if red is not None else 0, "overdue", RED),
                 (int(when.eq("within 1h").sum()), "due in the next hour", ORANGE)]
     if key == "Keep calling":
-        hard = rows.get("hard_to_reach", pd.Series("", index=rows.index)).astype(str).ne("")
-        return [(int((num("total_attempts") <= 1).sum()), "1 attempt only", ORANGE),
-                (int(hard.sum()), "🔎 hard to reach", ORANGE),
-                (int((num("total_attempts") > ATTEMPTS_MAX).sum()),
-                 f"more than {ATTEMPTS_MAX} attempts", RED),
-                (int((num("shifts_covered_n") >= SHIFTS_MOST).sum()),
-                 f"{SHIFTS_MOST}+ shifts tried", ORANGE)]
+        return call_first_flags(rows, num("total_attempts"))
     if key == "Resume":
         held = num("active_partialsave") == 1
         tab = rows.get("tab_id", pd.Series("", index=rows.index)).fillna("").astype(str).str.strip()
@@ -1314,6 +1329,19 @@ with tab_action:
             if (key not in ("Keep calling", "Resume") and "supervisor_note" in rows.columns
                     and rows["supervisor_note"].ne("").any()):
                 _cols.insert(_cols.index("pid") + 1, "supervisor_note")
+            # One call list at a time, as in To be assigned: All, or one list
+            # with its count. Flags, table and On now follow the pick.
+            st.markdown(f"#### {label} ({len(rows)})")
+            _al = (rows["assigned_list"] if "assigned_list" in rows.columns
+                   else pd.Series("", index=rows.index)).fillna("").astype(str).str.strip()
+            _ql = sorted({v for v in _al if v}, key=_list_key)
+            if len(_ql) > 1:
+                _qc = _al.value_counts()
+                _qpick = st.radio(f"Call list ({label})", ["All"] + _ql, horizontal=True,
+                                  key=f"qlist_{key}", label_visibility="collapsed",
+                                  format_func=lambda v: f"{v} ({len(_al) if v == 'All' else int(_qc.get(v, 0))})")
+                if _qpick != "All":
+                    rows = rows[_al.values == _qpick]
             # Which rows to paint red, read BEFORE trimming the columns: the
             # follow-up queue no longer shows its overdue flag, only the colour.
             _red = (rows["overdue"].eq("Yes") if key == "Callback" and "overdue" in rows.columns
@@ -1326,7 +1354,6 @@ with tab_action:
             if key in ("Keep calling", "Review", "Resume"):
                 rows = rows.rename(columns={"callcode": "last_callcode",
                                             "enumerator": "last_enumerator"})
-            st.markdown(f"#### {label} ({len(rows)})")
             if len(rows):
                 flag_tiles(_flags)
                 if key == "Resume" and _ack_can:
