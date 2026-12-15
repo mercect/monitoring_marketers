@@ -362,6 +362,10 @@ def latest_answers(subs, cols):
     out["topup_amount"] = out["topup_rate"].where(out["topup_rate"] != "", out["topup_rate_rs"])
     return out
 
+# 📨 Assigned, not called yet: after this many minutes with no form sent, the
+# supervisor checks the enumerator is still on the call.
+ON_CALL_CHECK_MIN = 60
+
 # Enumerators working at once = how many pids are handed out together. Those
 # are tried at about the same time, so within one round the order can blur;
 # a pid more than this many places behind the front of its list was skipped.
@@ -1528,8 +1532,14 @@ with tab_action:
     if _wait.empty:
         st.caption("Nothing waiting.")
     else:
-        _late = _wait["minutes"] > assign.LATE_MINUTES
-        flag_tiles([(int(_late.sum()), f"not called within {assign.LATE_MINUTES} min", RED)])
+        # Over an hour with nothing sent: the call may still be going on (the
+        # form only arrives when it is sent). The supervisor checks with the
+        # enumerator; the pids are named in the tile.
+        _hour = _wait[_wait["minutes"] > ON_CALL_CHECK_MIN].sort_values("minutes", ascending=False)
+        _who = [f"{p} ({(str(t).strip().split() or ['?'])[0]})"
+                for p, t in zip(_hour["pid"], _hour["assigned_to"])]
+        flag_tiles([(len(_hour), "over an hour: check they are still on the call", RED,
+                     " · ".join(_who))])
         _w = _wait.merge(summary[[c for c in ["pid", "assigned_list", "call_order"]
                                   if c in summary.columns]], on="pid", how="left")
         _w["assigned_at"] = pd.to_datetime(_w["assigned_at"]).dt.strftime("%d %b %H:%M")
@@ -1538,7 +1548,7 @@ with tab_action:
         _wcols = [c for c in ["assigned_list", "pid", "call_order", "assigned_to",
                               "assigned_at", "minutes_waiting", "assigned_by", "reason"]
                   if c in _w.columns]
-        ch.dataframe(style_rows(_w[_wcols], red=_w["minutes_waiting"] > assign.LATE_MINUTES),
+        ch.dataframe(style_rows(_w[_wcols], red=_w["minutes_waiting"] > ON_CALL_CHECK_MIN),
                      width="stretch", hide_index=True)
 
     # 📵 To keep calling, with the hard to reach: the last queue on the page.

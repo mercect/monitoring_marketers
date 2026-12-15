@@ -343,8 +343,8 @@ footer { color: var(--muted); font-size: 13px; }
 
       <div class="panel queue" style="--qc: var(--red)">
         <h3>📨 Assigned, not called yet</h3>
-        <p>Pids assigned in the dashboard that nobody has called yet, longest waiting first, with who they were given to and how many minutes ago. <strong>Red after 30 minutes:</strong> each enumerator takes one case at a time, so a case should be called well within that.</p>
-        <div class="flags"><div class="flag red"><b>1</b><span>not called within 30 min</span></div></div>
+        <p>Pids assigned in the dashboard that nobody has called yet, longest waiting first, with who they were given to and how many minutes ago. <strong>Red after an hour:</strong> the form only arrives once it is sent, so a long interview can still be going on. The tile names each pid with the enumerator (the table says how long ago it was assigned): check with them that they are still on the call.</p>
+        <div class="flags"><div class="flag red"><b>1</b><span>over an hour: check they are still on the call</span></div></div>
       </div>
       <div class="panel queue" style="--qc: var(--orange)">
         <h3>📵 To keep calling</h3>
