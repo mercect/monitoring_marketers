@@ -44,7 +44,7 @@ TAB = "decisions"
 # next save, and reading pads it.
 COLUMNS = ["sup_time", "sup_by", "pid", "sup_type", "sup_action",
            "sup_callcode", "sup_comment", "sup_ref_key", "assigned_to",
-           "assigned_list", "call_order"]
+           "assigned_list", "call_order", "old_pid"]
 
 # pid -> (assigned_list, call_order), set by the app from the roster so every
 # saved row carries them without each form having to pass them.
@@ -77,10 +77,14 @@ TYPES = {"validation": {"confirmed", "corrected", "sent_back"},
          "followup": {"actioned"},
          # a To fix item (Calls summary) the supervisor has seen and can do
          # nothing more about; changes no status, note or queue
-         "ack": {"seen"}}
+         "ack": {"seen"},
+         # a submission saved under the wrong pid: pid = the right one,
+         # old_pid = the one it was saved under, sup_ref_key = its KEY.
+         # Applied to the submissions before anything else (apply_pid_fixes)
+         "pid_fix": {"moved"}}
 # Entry types that are paperwork: never the "newest entry" that decides a
 # pid's note, validation or reactivation.
-PAPERWORK = {"assignment", "followup", "ack"}
+PAPERWORK = {"assignment", "followup", "ack", "pid_fix"}
 FINAL_VALIDATION = {"confirmed", "corrected"}
 NOTE_ACTIONS = {"sent_back", "keep_trying", "reopened", "send_form"}
 # Entries that send a case back to the call piles (status ACTIVE in the review
@@ -317,6 +321,48 @@ def _iso(sup_time):
     if t.tzinfo is not None:
         t = t.tz_convert("UTC").tz_localize(None)
     return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
+
+
+def pid_fixes(decisions):
+    """The wrong-pid corrections in force: one row per submission KEY (the
+    newest entry wins, so a second fix can move it again or back): key,
+    old_pid, new_pid, sup_by, sup_time, sup_comment."""
+    cols = ["key", "old_pid", "new_pid", "sup_by", "sup_time", "sup_comment"]
+    if decisions is None or decisions.empty or "sup_type" not in decisions.columns:
+        return pd.DataFrame(columns=cols)
+    d = decisions[(decisions["sup_type"] == "pid_fix")
+                  & decisions["sup_ref_key"].astype(str).str.strip().ne("")].copy()
+    if d.empty:
+        return pd.DataFrame(columns=cols)
+    d["_t"] = pd.to_datetime(d["sup_time"], errors="coerce")
+    d = d.sort_values("_t", kind="stable").groupby("sup_ref_key").tail(1)
+    return pd.DataFrame({
+        "key": d["sup_ref_key"].astype(str).str.strip().values,
+        "old_pid": d.get("old_pid", pd.Series("", index=d.index)).astype(str).values,
+        "new_pid": d["pid"].astype(str).str.strip().values,
+        "sup_by": d["sup_by"].values, "sup_time": d["sup_time"].values,
+        "sup_comment": d["sup_comment"].values})[cols]
+
+
+def apply_pid_fixes(subs, decisions):
+    """Submissions saved under the wrong pid, moved to the right one (matched
+    on KEY). The pid it was saved under is kept in `pid_saved_as`. SurveyCTO
+    itself is not changed: the decisions log is the list of corrections for
+    the data cleaning."""
+    fx = pid_fixes(decisions)
+    if fx.empty or subs.empty or "KEY" not in subs.columns or "pid" not in subs.columns:
+        return subs
+    new = dict(zip(fx["key"], fx["new_pid"]))
+    k = subs["KEY"].astype(str).str.strip()
+    hit = k.isin(new)
+    if not hit.any():
+        return subs
+    out = subs.copy()
+    if "pid_saved_as" not in out.columns:
+        out["pid_saved_as"] = ""
+    out.loc[hit, "pid_saved_as"] = out.loc[hit, "pid"]
+    out.loc[hit, "pid"] = k[hit].map(new)
+    return out
 
 
 def apply_decisions(subs, decisions):

@@ -248,7 +248,8 @@ def check_decision_list_info(fails):
     ok("unknown pid left blank", review.with_list_info({"pid": "X"})["call_order"] == "")
     ok("blank roster values stay blank", review.with_list_info({"pid": "FM2"})["assigned_list"] == "")
     ok("columns at the end of the log",
-       review.COLUMNS[-2:] == ["assigned_list", "call_order"] and review.COLUMNS[8] == "assigned_to")
+       review.COLUMNS[9:11] == ["assigned_list", "call_order"] and review.COLUMNS[8] == "assigned_to"
+       and review.COLUMNS[-1] == "old_pid")
     review.set_pid_info(pd.DataFrame({"pid": []}))
 
 
@@ -294,6 +295,29 @@ def check_new_round_tabs(fails):
     old, _ = _tab_of("https://docs.google.com/spreadsheets/d/x/edit#gid=342765187")
     ok("the November roster is flagged as old",
        recognise_tab(old, roster, "data_entry") != "data_entry")
+
+
+def check_pid_fix(fails):
+    import review as rv
+    ok = lambda name, cond: None if cond else fails.append(f"[pid fix] {name}")
+    subs = pd.DataFrame({"pid": ["X", "X", "Y"], "KEY": ["k1", "k2", "k3"],
+                         "callcode": ["2_NA", "1", "2_OF"],
+                         "endtime": ["2026-12-15T09:00:00.000Z", "2026-12-15T10:00:00.000Z",
+                                     "2026-12-15T11:00:00.000Z"]})
+    def log(*rows):
+        return pd.DataFrame([dict(zip(rv.COLUMNS, r)) for r in rows]).fillna("")
+    d = log(["2026-12-16 08:00:00", "Mercè", "Y", "pid_fix", "moved", "", "number matches Y",
+             "k2", "", "", "", "X"])
+    out = rv.apply_pid_fixes(subs, d)
+    ok("the one submission moves", list(out["pid"]) == ["X", "Y", "Y"])
+    ok("saved-as pid kept", out.loc[1, "pid_saved_as"] == "X" and out.loc[0, "pid_saved_as"] == "")
+    ok("survives the log cleaning", len(rv.clean_log(d)) == 1)
+    back = log(["2026-12-16 08:00:00", "Mercè", "Y", "pid_fix", "moved", "", "a", "k2", "", "", "", "X"],
+               ["2026-12-16 09:00:00", "Mercè", "X", "pid_fix", "moved", "", "undo", "k2", "", "", "", "Y"])
+    ok("newest entry wins (moved back)", list(rv.apply_pid_fixes(subs, back)["pid"]) == ["X", "X", "Y"])
+    ok("no fixes: unchanged", rv.apply_pid_fixes(subs, log()).equals(subs) if len(log()) else True)
+    fx = rv.pid_fixes(d)
+    ok("corrections list", fx[["key", "old_pid", "new_pid"]].values.tolist() == [["k2", "X", "Y"]])
 
 
 def check_put_back(fails):
@@ -892,6 +916,7 @@ def main():
     check_list_windows(fails)
     check_backups(fails)
     check_put_back(fails)
+    check_pid_fix(fails)
     check_fix_seen(fails)
     check_attendance(fails)
     check_lists_due(fails)

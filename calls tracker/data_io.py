@@ -318,7 +318,10 @@ def load_all(decisions=None, name_map=None):
     # supervisor row BEFORE the rollup, so every tab sees the reviewed status.
     # Only the call-tracking monitor passes `decisions`; the PI dashboard does not.
     if decisions is not None and len(decisions):
-        from review import apply_decisions
+        from review import apply_decisions, apply_pid_fixes
+        # A submission saved under the wrong pid is moved first, so
+        # everything after it (decisions, rollup, every tab) sees the right pid.
+        subs = apply_pid_fixes(subs, decisions)
         subs = apply_decisions(subs, decisions)
     cases = rollup(subs)
     summary = hide_columns(summarize(sample, subs))

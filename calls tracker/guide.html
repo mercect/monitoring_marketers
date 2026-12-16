@@ -436,6 +436,10 @@ footer { color: var(--muted); font-size: 13px; }
       <h3>↩ Undo an assignment</h3>
       <p>Lists the pids assigned in the dashboard that nobody has called yet. Tick the ones to take back, add a reason if useful and click <strong>Undo</strong> (editor password needed). They go back to the <strong>top</strong> of 🆕 To be assigned, with the reason in <code>note</code>, so the next person takes them; after them the list goes on in <code>call_order</code>. The undo is kept in the decisions log under your name.</p>
 
+      <h3>🔀 Wrong pid</h3>
+      <p>For a form saved under the wrong pid: the enumerator picked X in the form but spoke to Y. Choose the pid it was saved under, look at its submissions (<code>phone_reached</code> helps check who was really on the phone), pick the one to move, type the right pid and a reason, and click <strong>Move</strong> (editor password needed). Only that submission moves; X keeps any other calls. From then on every tab counts it under Y, and X goes back to where it was before that call (if it was assigned in the dashboard, it shows in 📨 <em>Assigned, not called yet</em>: undo the assignment to put it back on top of 🆕 To be assigned). Y's call may show in ⚠️ To fix as called without being assigned: tick it ✔ seen.</p>
+      <p><strong>SurveyCTO is not changed.</strong> The table under the form lists the corrections in force (KEY, old pid, new pid, who, when, why) with a CSV download: apply them in the data cleaning, matching on <code>KEY</code>. To undo one, move the same submission back; the newest entry wins.</p>
+
       <h3>Reopen a final closure</h3>
       <p>For closures that are already final: validated by the Data Team, or closed by the Data Team. Closures not validated yet are not listed here; send those back from <em>To validate</em> with status ACTIVE. Completed interviews cannot be reopened. Choose the pid, write the reason (shown to the enumerators) and click <strong>Reopen</strong>. The case goes back to the state of its last open call and appears first in Active pids, under <em>To be revised — Data Team checked</em>. If it is closed again later, that closure needs validating again.</p>
 

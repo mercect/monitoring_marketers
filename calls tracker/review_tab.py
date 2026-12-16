@@ -207,6 +207,7 @@ def render(summary, subs, open_cases, decisions, dmeta):
     section = st.radio("Section", [f"✔ To validate ({len(todo)})",
                                    f"🔁 Reopen a final closure ({len(closed)})",
                                    f"↩ Undo an assignment ({len(waiting)})",
+                                   f"🔀 Wrong pid ({len(rv.pid_fixes(decisions))})",
                                    f"📜 Log ({len(decisions)})"],
                        horizontal=True, label_visibility="collapsed", key="review_section")
 
@@ -214,6 +215,8 @@ def render(summary, subs, open_cases, decisions, dmeta):
         _validate(todo, others, summary, subs, can_save)
     elif section.startswith("🔁"):
         _reopen(closed, summary, subs, keys, can_save)
+    elif section.startswith("🔀"):
+        _wrong_pid(summary, subs, decisions, can_save)
     elif section.startswith("↩"):
         _unassign(waiting, summary, can_save)
     else:
@@ -535,6 +538,70 @@ def _unassign(waiting, summary, can_save):
         _save(rows, f"{len(rows)} undone assignment(s): back in To be assigned")
 
 # -----------------------------------------------------------------------------
+def _wrong_pid(summary, subs, decisions, can_save):
+    """🔀 A submission saved under the wrong pid (the enumerator picked X but
+    spoke to Y): move that one submission to the right pid. Saved as
+    pid_fix / moved; the dashboard then counts it under the right pid, and the
+    list below is the corrections to apply when cleaning the SurveyCTO data."""
+    st.caption("Use this when a form was saved under the wrong pid: the enumerator picked X "
+               "but spoke to Y. Pick the pid it was saved under, then the submission, and "
+               "type the right pid. Only that one submission moves. SurveyCTO is not "
+               "changed: the table at the bottom is the list of corrections for the data "
+               "cleaning.")
+    real = subs[~rv._is_sup(subs)] if len(subs) else subs
+    if real.empty or "KEY" not in real.columns:
+        st.info("No submissions.")
+        return
+    roster = set(summary["pid"].astype(str).str.strip())
+    pids = sorted(set(real["pid"].astype(str).str.strip()) - {""})
+    rnd = st.session_state.setdefault("pidfix_round", 0)
+    old = st.selectbox("Saved under pid", pids, index=None, key=f"pidfix_old_{rnd}",
+                       placeholder="Type or pick the pid the form was saved under")
+    if old:
+        h = real[real["pid"].astype(str).str.strip() == old].copy()
+        h["_t"] = pd.to_datetime(h.get("endtime", ""), errors="coerce", utc=True, format="ISO8601")
+        h = h.sort_values("_t", ascending=False)
+        cols = [c for c in ["endtime", "enum_name", "survey_type", "callcode", "phone_reached",
+                            "last_section", "final_comment", "KEY"] if c in h.columns]
+        st.caption("Its submissions, newest first. `phone_reached` helps check who was "
+                   "really on the phone.")
+        ch.dataframe(h[cols], hide_index=True, width="stretch")
+        lab = {k: f"{str(t)[:16].replace('T', ' ')} · {e} · {c}" for k, t, e, c in
+               zip(h["KEY"], h.get("endtime", ""), h.get("enum_name", ""), h.get("callcode", ""))}
+        key = st.selectbox("Submission to move", list(lab), format_func=lab.get,
+                           key=f"pidfix_key_{rnd}")
+        new = st.text_input("Right pid", key=f"pidfix_new_{rnd}").strip().upper()
+        why = st.text_input("Reason (required)", key=f"pidfix_why_{rnd}",
+                            placeholder="e.g. picked X in the form but called Y; number matches Y")
+        bad = ("" if not new else
+               "That is the pid it was saved under." if new == old else
+               f"{new} is not on the roster (eligible sign-ups)." if new not in roster else "")
+        if bad:
+            st.error(bad)
+        if new in roster and new != old and new in set(real["pid"].astype(str).str.strip()):
+            st.caption(f"ℹ️ {new} already has calls of its own; they stay, and this one is added.")
+        ready = can_save and key and new and not bad and why.strip()
+        if st.button(f"🔀 Move to {new or '…'}", type="primary", disabled=not ready):
+            e = _entry(new, "pid_fix", "moved", "", why, key)
+            e["old_pid"] = old
+            st.session_state["pidfix_round"] = rnd + 1
+            _save([e], f"the submission moved from {old} to {new}")
+        if not can_save:
+            st.caption("🔒 Unlock editing (top right) to save.")
+    fx = rv.pid_fixes(decisions)
+    st.markdown(f"**Corrections in force ({len(fx)})**")
+    if fx.empty:
+        st.caption("None yet.")
+        return
+    show = fx.rename(columns={"key": "KEY", "sup_by": "by", "sup_time": "when",
+                              "sup_comment": "reason"})
+    ch.dataframe(show, hide_index=True, width="stretch")
+    st.download_button("⬇️ Download the corrections (CSV)", show.to_csv(index=False),
+                       "pid_corrections.csv", "text/csv", key="pidfix_dl")
+    st.caption("To undo or change one, move the same submission again (pick it under its "
+               "new pid and type the old one back): the newest entry wins.")
+
+
 def _log(decisions):
     if decisions.empty:
         st.info("No entries yet.")
