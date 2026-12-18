@@ -487,6 +487,12 @@ SHOW_WHATSAPP = False
 SHOW_PACE = False
 
 
+# Open pids whose saved form came in after the supervisor's send order
+# (review.form_sent), set once the data is loaded: nobody calls them again,
+# they only wait for the supervisor to close them.
+_TO_CLOSE = set()
+
+
 def open_with_buckets(cases, summary):
     """Open pids with effort columns merged and the Review escalation applied.
     Single source of truth for the action queues AND the monitoring summary."""
@@ -551,6 +557,10 @@ def open_with_buckets(cases, summary):
     _aps = (pd.to_numeric(oc["active_partialsave"], errors="coerce").fillna(0)
             if "active_partialsave" in oc.columns else pd.Series(0, index=oc.index))
     oc["resume_queue"] = ((oc["action_bucket"] == "Resume") | (_aps == 1)).astype(int)
+    # Saved form sent: out of every call queue, into 🛂 Supervisor review.
+    _cl = oc["pid"].isin(_TO_CLOSE)
+    oc.loc[_cl, "action_bucket"] = "To close"
+    oc.loc[_cl, "resume_queue"] = 0
     # non-exclusive overlay: an open 2_ pid attempted >= 3 times should also be tried
     # on WhatsApp (it still shows in its primary queue too).
     oc["whatsapp"] = (oc["callcode"].astype(str).str.startswith("2_") & (ta >= 3)).astype(int)
@@ -622,6 +632,7 @@ subs = subs[subs["pid"].isin(_roster_pids)].copy() if "pid" in subs.columns else
 _notes = review.notes_by_pid(decisions)
 cases["supervisor_note"] = cases["pid"].map(_notes).fillna("")
 _validated = review.validated_pids(decisions)
+_TO_CLOSE = review.form_sent(decisions, subs)
 # First assignments made in the dashboard (assign.py): who has been handed out,
 # and the dropdown of enumerators to hand out to.
 _asg = assign.assignments(decisions)
@@ -830,6 +841,7 @@ with tab_summary:
     # cases the Data Team sent back (Supervisor review: ACTIVE / reopened) that
     # nobody has called since: same rule as 🔁 To be revised, whole roster
     _sent_back = review.reactivated(decisions, subs, assign.utc_now())
+    _sent_back = _sent_back[~_sent_back["pid"].isin(_TO_CLOSE)]
     _sent_back = _sent_back[_sent_back["pid"].isin(open_with_buckets(cases_roster, summary)["pid"])]
     _sent_back = _sent_back[~_sent_back["pid"].isin(review.actioned(decisions, _sent_back))]
     # A sent-back case called BEFORE its supervisor ticked ✔ done in To be
@@ -1011,7 +1023,7 @@ with tab_action:
         # must not be hidden by the batch filter.
         _open_all = open_with_buckets(cases_roster, summary)
         _react = review.reactivated(decisions, subs, assign.utc_now())
-        _react = _react[_react["pid"].isin(_open_all["pid"])]
+        _react = _react[_react["pid"].isin(_open_all["pid"]) & ~_react["pid"].isin(_TO_CLOSE)]
         # A case the supervisor ticked ✔ done leaves this list (it is not new
         # work any more) and goes back to its usual queue until it is called;
         # it is listed under "Done" below for the Data Team.

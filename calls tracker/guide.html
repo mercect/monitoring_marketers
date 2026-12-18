@@ -319,7 +319,7 @@ footer { color: var(--muted); font-size: 13px; }
         <h3>▶️ To be resumed (partial saved)</h3>
         <div class="meta">Last submission is a <code>4_</code>, plus <code>3_D</code></div>
         <p>A half-finished interview is held on a tablet. Resume it from <strong>that tablet</strong>; if that is not possible, hand the pid to another enumerator. A pid leaves this list as soon as anything later is logged against it. <code>active_partialsave</code> says whether the partial is still held on a tablet (a <code>3_D</code> drop is listed too, but holds nothing). <code>comments</code> is the reason given, then the final comment, and <code>last_contact_date</code> says <em>never reached</em> when nobody has spoken to the respondent yet.</p>
-        <p><strong>📤 Send the form (supervisor only):</strong> with editing unlocked, the supervisor ticks the partial saves the enumerators must send now, can change the note, and clicks <strong>Tell them to send</strong>. Those pids move to 🔁 <em>To be revised</em> as <em>📤 send the saved form</em>, with the note, and leave it once the form comes in. The enumerators do not decide which partials to send: the instruction comes from the supervisor.</p>
+        <p><strong>📤 Send the form (supervisor only):</strong> with editing unlocked, the supervisor ticks the partial saves the enumerators must send now, can change the note, and clicks <strong>Tell them to send</strong>. Those pids move to 🔁 <em>To be revised</em> as <em>📤 send the saved form</em>, with the note, and leave it once the form comes in: they then wait in 🛂 Supervisor review, under 📥 <em>Saved form sent: to close</em>, and are in no call queue. The enumerators do not decide which partials to send: the instruction comes from the supervisor.</p>
         <div class="flags"><div class="flag blue"><b>4</b><span>held on a tablet now</span></div><div class="flag red"><b>1</b><span>no tablet id</span></div></div>
       </div>
 
@@ -405,6 +405,7 @@ footer { color: var(--muted); font-size: 13px; }
         <thead><tr><th>Group</th><th>What is in it</th></tr></thead>
         <tbody>
           <tr><td>🛑 <strong>Closed by enumerator (0_)</strong></td><td>Every <code>0_</code> closure an enumerator logged that has not been validated yet. One closed with a supervisor-only code (<code>0_NA</code> <code>0_OF</code> <code>0_D</code> <code>0_SC</code>) is marked ⚠️.</td></tr>
+          <tr><td>📥 <strong>Saved form sent: to close</strong></td><td>Partial saves you ordered to be sent (📤) whose form has now come in. There is nothing left to resume, so they leave every call queue and wait here for the closure.</td></tr>
           <tr><td>▶️ <strong>To be resumed (partial saved)</strong></td><td>Every open pid in that queue of ✅ Active pids.</td></tr>
           <tr><td>🔎 <strong>To be reviewed</strong></td><td>Every hard to reach pid in 📵 To keep calling.</td></tr>
         </tbody>
@@ -417,7 +418,7 @@ footer { color: var(--muted); font-size: 13px; }
         <tbody>
           <tr><td rowspan="2">🛑 Closed by enumerator</td><td><strong>INACTIVE — closed</strong></td><td>Pick the closing code. It starts on the code the enumerator used: keep it to confirm, or choose another to correct it (a comment is then required). Final: a later call does not reopen it.</td></tr>
           <tr><td><strong>ACTIVE — back to the call piles</strong></td><td>The case goes back to work and appears first in Active pids, under <em>To be revised — Data Team checked</em>, with your comment (required) as the note.</td></tr>
-          <tr><td rowspan="2">▶️ To be resumed<br>🔎 To be reviewed</td><td><strong>INACTIVE — closed</strong></td><td>Ends the case with the <code>0_</code> code you pick (comment required). Final.</td></tr>
+          <tr><td rowspan="2">📥 Saved form sent<br>▶️ To be resumed<br>🔎 To be reviewed</td><td><strong>INACTIVE — closed</strong></td><td>Ends the case with the <code>0_</code> code you pick (comment required). Final.</td></tr>
           <tr><td><strong>ACTIVE — back to the call piles</strong></td><td>The case stays open and appears first in Active pids, under <em>To be revised — Data Team checked</em>, with your comment (required) as the note, until someone calls it.</td></tr>
         </tbody>
       </table></div>

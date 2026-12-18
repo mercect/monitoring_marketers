@@ -633,6 +633,34 @@ def called_before_done(decisions, subs):
                      "done_at": f"{done:%Y-%m-%d %H:%M}" if pd.notna(done) else ""})
     return pd.DataFrame(rows, columns=cols)
 
+def form_sent(decisions, subs):
+    """pids whose saved form has come in after the supervisor's send_form
+    order: only the closure is left. The order must be the pid's newest
+    decision, so keeping the case ACTIVE afterwards puts it back to work. The
+    form is the Long Survey begun BEFORE the order (a fresh call started after
+    it is not the saved form) and sent after it."""
+    if decisions is None or decisions.empty or subs.empty or "pid" not in subs.columns:
+        return set()
+    lp = latest_per_pid(decisions[~decisions["sup_type"].isin(PAPERWORK)])
+    if lp.empty:
+        return set()
+    lp = lp[lp["sup_action"] == "send_form"]
+    order = dict(zip(lp["pid"], pd.to_datetime(lp["sup_time"], errors="coerce")))
+    d = subs[~_is_sup(subs) & subs["pid"].isin(order)]
+    if d.empty:
+        return set()
+
+    def when(c):
+        return pd.to_datetime(d.get(c, pd.Series("", index=d.index)), errors="coerce",
+                              utc=True, format="ISO8601").dt.tz_localize(None)
+    blank = pd.Series("", index=d.index)
+    long = ~(d.get("survey_type", blank).astype(str).str.contains("communication", case=False)
+             | d.get("callcode", blank).astype(str).str.strip().str.startswith("4_"))
+    o = pd.to_datetime(d["pid"].map(order))
+    sent = pd.concat([when("endtime"), when("SubmissionDate")], axis=1).max(axis=1)
+    return set(d.loc[long & (when("starttime") < o) & (sent > o), "pid"])
+
+
 def reactivated(decisions, subs, now):
     """Pids put back to work (sent back or reopened) that nobody has called
     since: pid, reactivated_at, reactivated_by, supervisor_note, minutes. Only

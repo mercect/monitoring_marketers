@@ -297,6 +297,28 @@ def check_new_round_tabs(fails):
        recognise_tab(old, roster, "data_entry") != "data_entry")
 
 
+def check_form_sent(fails):
+    import review as rv
+    ok = lambda name, cond: None if cond else fails.append(f"[form sent] {name}")
+    iso = lambda s: f"2026-12-{s}:00.000Z"
+    subs = pd.DataFrame([dict(pid=p, starttime=iso(a), endtime=iso(b), SubmissionDate=iso(b),
+                              survey_type=t, callcode=c) for p, a, b, t, c in [
+        ("SENT", "16T15:00", "18T16:00", "Long Survey", "3_SC"),
+        ("HELD", "16T15:00", "18T16:00", "Communications form", "4_NA"),
+        ("NEWCALL", "18T15:50", "18T16:00", "Long Survey", "2_NA"),
+        ("BEFORE", "16T15:00", "17T16:00", "Long Survey", "3_D"),
+        ("KEPT", "16T15:00", "18T16:00", "Long Survey", "3_D"),
+        ("NOORDER", "16T15:00", "18T16:00", "Long Survey", "3_D")]])
+    rows = [["2026-12-18 15:44:00", "S", p, "decision", "send_form", "", "send"]
+            for p in ("SENT", "HELD", "NEWCALL", "BEFORE", "KEPT")]
+    rows += [["2026-12-18 16:30:00", "S", "KEPT", "decision", "keep_trying", "", "call again"],
+             ["2026-12-18 16:31:00", "S", "SENT", "followup", "actioned", "", ""]]
+    d = pd.DataFrame([dict(zip(rv.COLUMNS, r)) for r in rows], columns=rv.COLUMNS).fillna("")
+    got = rv.form_sent(d, subs)
+    ok(f"only the saved form sent after the order, not kept ACTIVE since: {got}", got == {"SENT"})
+    ok("empty log", rv.form_sent(rv.empty_log(), subs) == set())
+
+
 def check_pid_fix(fails):
     import review as rv
     ok = lambda name, cond: None if cond else fails.append(f"[pid fix] {name}")
@@ -917,6 +939,7 @@ def main():
     check_backups(fails)
     check_put_back(fails)
     check_pid_fix(fails)
+    check_form_sent(fails)
     check_fix_seen(fails)
     check_attendance(fails)
     check_lists_due(fails)

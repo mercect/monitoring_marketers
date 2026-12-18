@@ -234,14 +234,16 @@ def _list_order(v):
 # -----------------------------------------------------------------------------
 # Which cases need validating (for now; completes get their own check later):
 #   1. any pid an ENUMERATOR closed with a 0_ code, not validated yet
-#   2. any open pid in ▶️ To be resumed (partial saved)
+#   2. any open pid whose saved form came in after the send order (to close)
+#      and any open pid in ▶️ To be resumed (partial saved)
 #   3. any open pid in 🔎 To be reviewed (hard to reach)
 # A closed pid is never open, so group 1 never overlaps 2 or 3; a pid can be
 # in both 2 and 3, and then shows both labels.
 CLOSED_BY_ENUM = "🛑 Closed by enumerator (0_)"
+TO_CLOSE = "📥 Saved form sent: to close"
 TO_RESUME = "▶️ To be resumed (partial saved)"
 TO_REVIEW = "🔎 To be reviewed"
-GROUPS = [CLOSED_BY_ENUM, TO_RESUME, TO_REVIEW]
+GROUPS = [CLOSED_BY_ENUM, TO_CLOSE, TO_RESUME, TO_REVIEW]
 LIST_COLS = ["assigned_list", "pid", "why", "callcode", "enumerator", "last_submission_time",
              "last_comment", "flag"]
 
@@ -263,11 +265,14 @@ def to_validate(summary, open_cases, decisions, keys):
     # the case in the list, and it kept coming back. It stays editable in
     # 📄 Everything else.
     decided = rv.decided_open(decisions)
-    pick = (res | rev) & ~oc["pid"].isin(decided)
+    # The send order itself counts as decided, but once the form is in the
+    # case needs a second decision: the closure.
+    cls = oc["action_bucket"] == "To close"
+    pick = ((res | rev) & ~oc["pid"].isin(decided)) | cls
     res, rev = res & pick, rev & pick
     opn = oc[pick].copy()
-    opn["why"] = [" + ".join(g for g, on in ((TO_RESUME, r), (TO_REVIEW, b)) if on)
-                  for r, b in zip(res[pick], rev[pick])]
+    opn["why"] = [" + ".join(g for g, on in ((TO_CLOSE, c), (TO_RESUME, r), (TO_REVIEW, b)) if on)
+                  for c, r, b in zip(cls[pick], res[pick], rev[pick])]
     opn["kind"] = "open"
     opn["flag"] = ""
     opn["ref_key"] = opn["pid"].map(keys).fillna("")
@@ -460,8 +465,15 @@ def _open_form(pid, rec, can_save):
     status = st.radio("Status after review", ["ACTIVE", "INACTIVE"], index=None,
                       horizontal=True, key=f"review_dstatus_{pid}", format_func=_status_label)
     code = ""
+    codes = list(rv.CLOSE_CODES)
+    if rec["why"] == TO_CLOSE:
+        st.caption("📥 The saved form has come in, so there is nothing left to resume. Choose "
+                   "INACTIVE to close the case. The code starts on the reason the form was "
+                   "sent with (3_D → 0_D); change it if needed.")
+        _sfx = "0_" + str(rec["callcode"]).strip().split("_")[-1]
+        codes = ([_sfx] if _sfx in codes else []) + [c for c in codes if c != _sfx]
     if status == "INACTIVE":
-        code = st.selectbox("Closing code", list(rv.CLOSE_CODES), format_func=_code_label,
+        code = st.selectbox("Closing code", codes, format_func=_code_label,
                             key=f"review_dcode_{pid}")
     comment = st.text_area(
         "Comment (required" + (", shown to the enumerators)" if status == "ACTIVE" else ")"),
