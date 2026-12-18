@@ -236,7 +236,8 @@ def _list_order(v):
 #   1. any pid an ENUMERATOR closed with a 0_ code, not validated yet
 #   2. any open pid whose saved form came in after the send order (to close)
 #      and any open pid in ▶️ To be resumed (partial saved)
-#   3. any open pid in 🔎 To be reviewed (hard to reach)
+#   3. 🔎 To be reviewed: any open pid in 📵 To keep calling, hard to reach
+#      or not (`why` says which)
 # A closed pid is never open, so group 1 never overlaps 2 or 3; a pid can be
 # in both 2 and 3, and then shows both labels.
 CLOSED_BY_ENUM = "🛑 Closed by enumerator (0_)"
@@ -259,7 +260,8 @@ def to_validate(summary, open_cases, decisions, keys):
     oc = open_cases
     res = pd.to_numeric(oc.get("resume_queue", pd.Series(0, index=oc.index)),
                         errors="coerce").fillna(0) == 1
-    rev = oc["action_bucket"] == "Review"
+    hard = oc["action_bucket"] == "Review"
+    rev = hard | ((oc["action_bucket"] == "Keep calling") & ~res)
     # Decided already: the newest decision on the pid kept it in the call piles
     # (keep trying, sent back, reopened). Without this a saved decision left
     # the case in the list, and it kept coming back. It stays editable in
@@ -271,8 +273,10 @@ def to_validate(summary, open_cases, decisions, keys):
     pick = ((res | rev) & ~oc["pid"].isin(decided)) | cls
     res, rev = res & pick, rev & pick
     opn = oc[pick].copy()
-    opn["why"] = [" + ".join(g for g, on in ((TO_CLOSE, c), (TO_RESUME, r), (TO_REVIEW, b)) if on)
-                  for c, r, b in zip(cls[pick], res[pick], rev[pick])]
+    opn["why"] = [" + ".join(g for g, on in (
+                      (TO_CLOSE, c), (TO_RESUME, r),
+                      (f"{TO_REVIEW} ({'hard to reach' if h else 'keep calling'})", b)) if on)
+                  for c, r, b, h in zip(cls[pick], res[pick], rev[pick], hard[pick])]
     opn["kind"] = "open"
     opn["flag"] = ""
     opn["ref_key"] = opn["pid"].map(keys).fillna("")

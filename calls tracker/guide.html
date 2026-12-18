@@ -407,7 +407,7 @@ footer { color: var(--muted); font-size: 13px; }
           <tr><td>🛑 <strong>Closed by enumerator (0_)</strong></td><td>Every <code>0_</code> closure an enumerator logged that has not been validated yet. One closed with a supervisor-only code (<code>0_NA</code> <code>0_OF</code> <code>0_D</code> <code>0_SC</code>) is marked ⚠️.</td></tr>
           <tr><td>📥 <strong>Saved form sent: to close</strong></td><td>Partial saves you ordered to be sent (📤) whose form has now come in. There is nothing left to resume, so they leave every call queue and wait here for the closure.</td></tr>
           <tr><td>▶️ <strong>To be resumed (partial saved)</strong></td><td>Every open pid in that queue of ✅ Active pids.</td></tr>
-          <tr><td>🔎 <strong>To be reviewed</strong></td><td>Every hard to reach pid in 📵 To keep calling.</td></tr>
+          <tr><td>🔎 <strong>To be reviewed</strong></td><td>Every pid in 📵 To keep calling: the hard to reach and the rest. The <code>why</code> column says which. Nothing needs deciding while a list is still being called; on its last day, close from here the ones that were not reached.</td></tr>
         </tbody>
       </table></div>
       <p>Once a decision is saved, the pid leaves this list: a confirmed or corrected closure, a closed case, and an open case kept ACTIVE (keep trying) or sent back. It can still be edited under <strong>📄 Everything else</strong>.</p>

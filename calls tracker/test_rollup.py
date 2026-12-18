@@ -497,6 +497,10 @@ def check_reopen(fails):
     dv = dec([("2026-11-03 08:00:00", "S", "F", "validation", "confirmed", "0_WN", "", "f1")])
     sv = summarize(frame_from_attempts(apply_decisions(ev, dv)), apply_decisions(ev, dv))
     oc = pd.DataFrame({"pid": ["O"], "action_bucket": ["Keep calling"], "resume_queue": [0]})
+    tk = rt.to_validate(sv, oc, dv, status_keys(ev)).set_index("pid")
+    if "O" not in tk.index or tk.at["O", "why"] != rt.TO_REVIEW + " (keep calling)":
+        fails.append("[to validate] a keep-calling pid sits with To be reviewed")
+    oc = oc.assign(action_bucket="Callback")
     todo = rt.to_validate(sv, oc, dv, status_keys(ev))
     oth = rt.everything_else(sv, oc, todo, status_keys(ev), ev).set_index("pid")
     ok = lambda name, cond: None if cond else fails.append(f"[everything else] {name}")
@@ -504,7 +508,7 @@ def check_reopen(fails):
        list(todo["pid"]) == ["V"] and "V" not in oth.index)
     ok("complete / final / open by kind",
        oth.at["C", "kind"] == "complete" and oth.at["F", "kind"] == "final"
-       and oth.at["O", "kind"] == "open" and oth.at["O", "why"] == "📵 To keep calling")
+       and oth.at["O", "kind"] == "open" and oth.at["O", "why"] == "⏰ To be followed up")
     fix = dec([("2026-11-03 08:00:00", "S", "C", "validation", "corrected", "0_IN", "wrong person", "c1"),
                ("2026-11-03 09:00:00", "S", "F", "validation", "corrected", "0_IN", "other code", "f1")])
     sf = summarize(frame_from_attempts(apply_decisions(ev, fix)), apply_decisions(ev, fix)).set_index("pid")
